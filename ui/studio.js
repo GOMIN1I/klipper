@@ -59,7 +59,7 @@
     el.innerHTML = `
       <div class="v-head"><div><h1>Что нарезаем?</h1>
         <p>Запись стрима, видео с YouTube, VK, Rutube, TikTok или файл фильма.</p></div></div>
-      <div class="quick"><input type="text" id="hLink" placeholder="twitch.tv/videos/…, youtube.com/watch?v=… или путь к файлу"><button class="primary" id="hGo"><i class="ti ti-scissors"></i>Нарезать</button></div>
+      <div class="quick-in"><input type="text" id="hLink" placeholder="twitch.tv/videos/…, youtube.com/watch?v=… или путь к файлу"><button class="primary" id="hGo"><i class="ti ti-scissors"></i>Нарезать</button></div>
       ${d.total ? `<div class="todo">
         <button data-go="lib" data-st="new">Ждут публикации: <b>${c.new || 0}</b></button>
         <button data-go="pub">В плане: <b>${(d.upcoming || []).length}</b></button>
@@ -372,7 +372,7 @@
       <button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${!!on}" data-sid="${sid}" data-key="${key}" aria-label="${label}"></button></div>`;
     el.innerHTML = `
       <div class="v-head"><div><h1>Источники</h1><p>Карточки появляются сами после нарезки. Можно добавить заранее, чтобы включить автонарезку.</p></div></div>
-      <div class="quick" style="margin-bottom:16px"><input type="text" id="srcIn" placeholder="Ник стримера, twitch.tv/…, kick.com/…, ссылка на YouTube-канал или папка сериала"><button class="primary" id="srcAdd"><i class="ti ti-plus"></i>Добавить</button></div>
+      <div class="quick-in" style="margin-bottom:16px"><input type="text" id="srcIn" placeholder="Ник стримера, twitch.tv/…, kick.com/…, ссылка на YouTube-канал или папка сериала"><button class="primary" id="srcAdd"><i class="ti ti-plus"></i>Добавить</button></div>
       ${st.sources.length ? `<div class="sgrid">${st.sources.map((s) => {
         const S2 = s.settings || {};
         const linked = st.accounts.filter((a) => !(a.settings || {}).source_ids || !(a.settings.source_ids || []).length || a.settings.source_ids.includes(s.id));
@@ -414,7 +414,7 @@
   // --- Live ---------------------------------------------------------------------------------------
   async function loadLive() { const r = await call("live_list"); st.live = r.sessions || []; renderLive(); }
   function liveSettingsHtml() {
-    const r = (k, label, min, max, step, unit) => `<label class="range-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" data-lk="${k}" value="${S[k]}"><b>${S[k]}${unit}</b></label>`;
+    const r = (k, label, min, max, step, unit) => `<label class="slider-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" data-lk="${k}" value="${S[k]}"><b>${S[k]}${unit}</b></label>`;
     return `<div class="panel"><h2>Как резать в эфире</h2>
       ${r("live_sensitivity", "Чувствительность", 1, 10, 1, "")}${r("live_pre", "До момента", 10, 90, 5, " с")}${r("live_post", "После момента", 5, 60, 5, " с")}
       ${r("live_min_gap", "Пауза между клипами", 30, 600, 15, " с")}${r("live_max_per_hour", "Клипов в час, не больше", 1, 40, 1, "")}
@@ -427,7 +427,7 @@
     el.innerHTML = `
       <div class="v-head"><div><h1>Live-нарезка</h1><p>Программа смотрит эфир как зритель, читает чат и слушает звук. Клип готов примерно через минуту после яркого момента.</p></div>
         ${ended.length ? `<button class="small" id="lvClear">Убрать завершённые</button>` : ""}</div>
-      <div class="quick" style="margin-bottom:16px"><input type="text" id="lvIn" placeholder="xqc или kick.com/xqc" aria-label="Ник стримера или ссылка на канал"><button class="primary" id="lvGo"><i class="ti ti-player-record"></i>Подключиться к эфиру</button></div>
+      <div class="quick-in" style="margin-bottom:16px"><input type="text" id="lvIn" placeholder="xqc или kick.com/xqc" aria-label="Ник стримера или ссылка на канал"><button class="primary" id="lvGo"><i class="ti ti-player-record"></i>Подключиться к эфиру</button></div>
       <div class="lv"><div class="stack">${st.live.length ? st.live.map(liveCard).join("") : `<div class="panel empty"><b>Эфиров нет</b>Вставь ник стримера, который сейчас в эфире. Чтобы включалось само — «Источники» → «Live-нарезка».</div>`}</div>
       <div>${liveSettingsHtml()}</div></div>`;
     qs("#lvGo").onclick = async () => { const r = await call("live_start", qs("#lvIn").value.trim()); if (!r.error) loadLive(); };
@@ -579,7 +579,7 @@
           <div class="chips" style="margin:12px 0">${Object.entries(u.profiles || {}).map(([k, v]) => `<button class="chip ${prof === k ? "on" : ""}" data-prof="${k}">${esc(v)}</button>`).join("")}</div>
           <div class="lbl">Отличие от исходника: <b>${u.strength || 0}%</b></div><div class="meter"><div style="width:${u.strength || 0}%"></div></div>
           <div class="fx-list">${(u.example || []).map((x) => `<span>${esc(x)}</span>`).join("") || "<span>ничего не меняется</span>"}</div>
-          ${prof === "custom" ? `<div style="margin-top:12px">${Object.keys(KNOB_NAMES).map((k) => `<label class="range-row"><span>${KNOB_NAMES[k]}</span><input type="range" min="0" max="10" data-knob="${k}" value="${lv[k] || 0}"><b>${lv[k] || 0}</b></label>`).join("")}</div>` : ""}
+          ${prof === "custom" ? `<div style="margin-top:12px">${Object.keys(KNOB_NAMES).map((k) => `<label class="slider-row"><span>${KNOB_NAMES[k]}</span><input type="range" min="0" max="10" data-knob="${k}" value="${lv[k] || 0}"><b>${lv[k] || 0}</b></label>`).join("")}</div>` : ""}
           <div class="lbl" style="margin-top:10px">При публикации в несколько аккаунтов каждый получает отдельную копию со своими отличиями — уровень задаётся в настройках аккаунта.</div>
         </div></div>
         <div class="stack"><div class="panel"><h2>Дофаминовые вставки</h2>
@@ -589,8 +589,8 @@
           ${tg("dp_sfx", "Звуковые эффекты", "Бум, вжух, поп — синтезированы, без авторских прав")}
           ${tg("dp_hook", "Хук-плашка в начале", "Надпись на первых 2,5 секундах. Без своего текста — случайная из готовых")}
           <input type="text" data-st="dp_hook_text" value="${esc(S.dp_hook_text || "")}" placeholder="ЖДИ КОНЦОВКУ 💀" aria-label="Свой текст хука" style="margin:6px 0;width:100%">
-          <label class="range-row"><span>Сила вставок</span><input type="range" min="1" max="10" data-sr="dp_intensity" value="${S.dp_intensity}"><b>${S.dp_intensity}</b></label>
-          <label class="range-row"><span>Громкость эффектов</span><input type="range" min="0" max="100" step="5" data-sr="dp_sfx_volume" value="${S.dp_sfx_volume}"><b>${S.dp_sfx_volume}</b></label>
+          <label class="slider-row"><span>Сила вставок</span><input type="range" min="1" max="10" data-sr="dp_intensity" value="${S.dp_intensity}"><b>${S.dp_intensity}</b></label>
+          <label class="slider-row"><span>Громкость эффектов</span><input type="range" min="0" max="100" step="5" data-sr="dp_sfx_volume" value="${S.dp_sfx_volume}"><b>${S.dp_sfx_volume}</b></label>
           <div class="toggle-row"><span>Свои звуки<small>${esc(S.dp_sfx_folder || "Папка с .wav/.mp3 — не выбрана")}</small></span><span><button class="small" data-pick="dp_sfx_folder">Выбрать</button>${S.dp_sfx_folder ? `<button class="small icon-btn" data-clear="dp_sfx_folder"><i class="ti ti-x"></i></button>` : ""}</span></div>
           <div class="toggle-row"><span>Залипательные видео<small>${esc(S.dp_sat_folder || "Папка с видео для нижней половины экрана (раскладка «два видео»)")}</small></span><span><button class="small" data-pick="dp_sat_folder">Выбрать</button>${S.dp_sat_folder ? `<button class="small icon-btn" data-clear="dp_sat_folder"><i class="ti ti-x"></i></button>` : ""}</span></div>
         </div>
