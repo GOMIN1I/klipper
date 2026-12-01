@@ -837,6 +837,30 @@ class Api:
         events.emit("edit", file=file, state="done", frac=1)
         return {"clip": clip_for_ui(c)}
 
+    @safe
+    def montage_music(self, file, track_id):
+        """Сменить музыку в смонтированном клипе (трек становится «ручным» и переживает смену пресета)."""
+        from . import music
+        from .engine import montage
+        c = self._clip(file)
+        e = c.get("edit")
+        if not e:
+            return {"error": "Этот клип собран без монтажа. Открой его в редакторе или выбери пресет"}
+        t = music.get(track_id)
+        if not t:
+            return {"error": "Трек не найден в библиотеке"}
+        old = (e.get("music") or {}).get("track")
+        e = {**e, "music": {**e.get("music", {}), "track": t["id"], "title": t.get("title", ""),
+                            "start": float(t.get("drop") or 0), "manual": True}}
+        if old:
+            music.record_choice(old, False)
+        music.record_choice(t["id"], True)
+        events.emit("edit", file=file, state="rendering", frac=0)
+        montage.rerender(c, e)
+        c = store().update_clip(file, edit=e)
+        events.emit("edit", file=file, state="done", frac=1)
+        return {"clip": clip_for_ui(c)}
+
     # --- музыка ----------------------------------------------------------------------------------------
     @safe
     def music_list(self, f=None):

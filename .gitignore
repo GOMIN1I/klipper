@@ -6,3 +6,14 @@ dist/
 *.egg-info/
 .DS_Store
 .claude/
+# никогда не публикуем
+*.exe
+*.mp3
+*.m4a
+*.wav
+*.env
+.env*
+python/
+wheels/
+*.pyd
+models/*.bin

@@ -18,7 +18,7 @@ from .store import get as store
 log = logging.getLogger("klipper.library")
 
 KINDS = {"streamer": "Стример", "channel": "Канал", "series": "Сериал", "film": "Фильм", "files": "Файлы"}
-SOURCE_DEFAULTS = {"preset_id": "", "watch": False, "live_auto": False, "autopilot": False, "accounts": [],
+SOURCE_DEFAULTS = {"preset_id": "", "category": "", "watch": False, "live_auto": False, "autopilot": False, "accounts": [],
                    "clips_per_run": 0, "note": "", "color": "", "seen": [], "check_every_min": 60, "last_check": 0}
 
 _ready = False

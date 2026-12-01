@@ -147,6 +147,8 @@ def enabled(s: dict) -> bool:
 
 # --- категория клипа ----------------------------------------------------------------------------------
 def category_of(mode: str, job: dict | None = None, extra_meta: dict | None = None) -> str:
+    if (job or {}).get("category") in CATEGORY_NAMES:
+        return job["category"]
     sid = (job or {}).get("source_id")
     if sid:
         try:

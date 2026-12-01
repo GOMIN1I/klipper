@@ -39,7 +39,7 @@
     qsa(".rail-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     qsa(".stage > .view").forEach((s) => s.classList.toggle("on", s.dataset.view === v));
     qs(".stage").scrollTop = 0;
-    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle }[v];
+    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic }[v];
     if (fn) Promise.resolve().then(fn).catch((e) => { console.error(e); toast("Раздел не открылся. Перезапусти Клиппер, если повторится"); });
   }
   qsa(".rail-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
@@ -140,7 +140,7 @@
         <div class="cc-tags">${c.mat ? '<span class="tag mat">мат</span>' : ""}${c.live ? '<span class="tag live">live</span>' : ""}<span class="tag">${fmtDur(c.length)}</span></div>
       </div>
       <input class="cc-title" type="text" value="${esc(c.title || (c.meta || {}).title || "")}" data-act="title" aria-label="Название клипа">
-      <div class="cc-meta"><span>${esc(c.date || "")}</span><span>${esc(c.source_name || MODE_NAME[c.mode] || "")}</span></div>
+      <div class="cc-meta"><span>${esc(c.date || "")}</span><span>${esc(c.source_name || MODE_NAME[c.mode] || "")}</span>${c.montage ? `<span>${esc(c.montage.preset_name || c.montage.preset || "")}</span>` : ""}</div>
       <div class="cc-meta"><span class="st ${esc(c.status)}">${esc(statusText)}</span></div>
       ${open ? `<div class="viral"><b>${esc(v.verdict || "Оценки нет")}</b>
         <div class="viral-bars">${Object.entries(v.parts || {}).map(([k, x]) => `<span>${esc({ hook: "Хук", emotion: "Эмоции", pace: "Темп", chat: "Чат", length: "Длина", ending: "Концовка", speech: "Речь" }[k] || k)}</span><i style="--v:${x}%"></i><span>${x}</span>`).join("")}</div>
@@ -148,9 +148,9 @@
         ${(c.uniq_info || []).length ? `<div class="lbl" style="margin-top:6px">Уникализация ${c.uniq_strength || 0}%: ${esc(c.uniq_info.join(", "))}</div>` : ""}</div>` : ""}
       <div class="cc-actions">
         <button class="primary" data-act="pub"><i class="ti ti-send"></i>Опубликовать</button>
-        <button data-act="mat" title="${c.mat ? "Снять пометку «мат»" : "Пометить «мат»"}">${c.mat ? "без мата" : "мат"}</button>
         <button data-act="dl" title="Скачать в Загрузки с этим названием" aria-label="Скачать"><i class="ti ti-download"></i></button>
-        <button data-act="more" title="Переуникализировать" aria-label="Ещё действия"><i class="ti ti-dots"></i></button>
+        <button data-act="edit" title="Открыть в редакторе" aria-label="Открыть в редакторе"><i class="ti ti-adjustments-horizontal"></i></button>
+        <button data-act="more" title="Другой пресет, переуникализация" aria-label="Ещё действия"><i class="ti ti-dots"></i></button>
       </div></div>`;
   }
   function bindCards(root) {
@@ -172,6 +172,7 @@
           else if (act === "pub") openPublish([file]);
           else if (act === "mat") { const c = st.libItems.find((x) => x.file === file); await call("lib_clip_update", file, { mat: !(c && c.mat) }); loadLib(); }
           else if (act === "dl") { const r = await call("lib_export", file); if (r.ok) toast("Сохранено в Загрузки/Клиппер"); }
+          else if (act === "edit") openEditor(file);
           else if (act === "more") moreMenu(file, b);
         });
       });
@@ -179,8 +180,47 @@
   }
   let _lastLib = null;
   function lastLib() { return _lastLib || { counts: {}, total: st.libItems.length }; }
-  function moreMenu(file, anchor) {
+  function openEditor(file) {
+    if (window.KlipperEditor) window.KlipperEditor.open(file);
+    else toast("Редактор ещё не загрузился. Попробуй через пару секунд");
+  }
+  async function montagePresets() {
+    if (!st.mp) st.mp = await call("montage_presets");
+    return st.mp;
+  }
+  function popMenu(anchor, items) {
+    qsa(".pop-menu").forEach((m) => m.remove());
+    const m = document.createElement("div");
+    m.className = "pop-menu"; m.setAttribute("role", "menu");
+    m.innerHTML = items.map((it, i) => it.sep ? `<div class="pm-sep">${esc(it.sep)}</div>`
+      : `<button role="menuitem" data-i="${i}" ${it.on ? 'aria-checked="true" class="on"' : ""}>${it.icon ? `<i class="ti ${it.icon}"></i>` : ""}${esc(it.label)}</button>`).join("");
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(window.innerWidth - m.offsetWidth - 8, r.left) + "px";
+    m.style.top = (r.bottom + m.offsetHeight + 8 > window.innerHeight ? r.top - m.offsetHeight - 6 : r.bottom + 6) + "px";
+    qsa("button", m).forEach((b) => b.onclick = () => { m.remove(); items[Number(b.dataset.i)].run(); });
+    setTimeout(() => document.addEventListener("click", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("click", off); } }), 0);
+    (qs("button", m) || m).focus();
+  }
+  async function applyPreset(file, pid) {
+    toast("Перемонтирую клип…");
+    const r = await call("montage_apply", file, pid, true);
+    if (r.clip) { toast("Готово: " + ((r.clip.montage || {}).preset_name || "новый пресет")); if (view === "lib") loadLib(); }
+  }
+  async function moreMenu(file, anchor) {
     const c = st.libItems.find((x) => x.file === file) || {};
+    const mp = await montagePresets();
+    const cur = (c.montage || {}).preset;
+    popMenu(anchor, [
+      { label: "Открыть в редакторе", icon: "ti-adjustments-horizontal", run: () => openEditor(file) },
+      { sep: "Перемонтировать пресетом" },
+      ...(mp.items || []).map((p) => ({ label: p.name, on: p.id === cur, icon: p.id === cur ? "ti-check" : "ti-wand", run: () => applyPreset(file, p.id) })),
+      { sep: "Ещё" },
+      { label: c.mat ? "Снять пометку «мат»" : "Пометить «мат»", icon: "ti-message-off", run: async () => { await call("lib_clip_update", file, { mat: !c.mat }); loadLib(); } },
+      { label: "Переуникализировать", icon: "ti-fingerprint", run: () => reuniqAsk(file, c) },
+    ]);
+  }
+  function reuniqAsk(file, c) {
     ask(`Переуникализировать «${c.title || "клип"}»?`, "Клип пересоберётся с новыми отличиями в картинке, звуке и файле. Это займёт до минуты, название и подпись останутся.",
       "Переуникализировать", "Отмена").then(async (yes) => {
       if (!yes) return;
@@ -211,12 +251,15 @@
     const r = await call("acc_list");
     const accs = (r.items || []).filter((a) => a.can_upload !== false);
     const m = qs("#pubModal"), card = qs("#pubCard");
+    const one = files.length === 1 ? st.libItems.find((x) => x.file === files[0]) : null;
+    const mus = one && one.edit && one.edit.music;
     card.innerHTML = `<div class="row between head"><span class="title">${files.length > 1 ? `Опубликовать клипы (${files.length})` : "Опубликовать клип"}</span>
       <button class="icon-btn" id="pmX" aria-label="Закрыть"><i class="ti ti-x"></i></button></div>
       ${accs.length ? accs.map((a) => `<label class="pick-acc"><input type="checkbox" value="${a.id}" ${a.status === "ok" ? "checked" : ""}>
         <span class="platform p-${a.platform}"><i class="ti ${(PLAT[a.platform] || [])[1]}"></i></span>
         <span style="flex:1">${esc(a.name || a.handle || "")}<br><small class="lbl">${esc(a.handle || "")}</small></span><span class="st ${a.status}">${a.status === "ok" ? "вход выполнен" : "нужен вход"}</span></label>`).join("")
         : `<div class="empty"><b>Аккаунтов пока нет</b>Подключи TikTok, YouTube или Instagram в разделе «Публикация».</div>`}
+      ${one && one.edit ? `<div class="toggle-row" style="margin-top:8px"><span>Музыка<small>${esc((mus && mus.title) || "без музыки")}</small></span><button class="small" id="pmMusic"><i class="ti ti-music"></i>Сменить трек</button></div>` : ""}
       <div class="field-lbl" style="margin-top:12px">Когда</div>
       <div class="chips"><button class="chip on" data-when="auto">По расписанию аккаунта</button><button class="chip" data-when="now">Сейчас</button><button class="chip" data-when="at">Выбрать время</button></div>
       <input type="datetime-local" id="pmAt" class="hidden" style="margin-top:8px;height:34px">
@@ -233,6 +276,11 @@
     });
     const close = () => m.classList.add("hidden");
     qs("#pmX").onclick = close; qs("#pmNo").onclick = close;
+    if (qs("#pmMusic")) qs("#pmMusic").onclick = () => musicPicker(one.category || "video", async (t) => {
+      toast("Меняю музыку и перемонтирую…");
+      const r2 = await call("montage_music", one.file, t.id);
+      if (r2.clip) { Object.assign(one, r2.clip); toast("Музыка заменена: " + t.title); openPublish(files); }
+    });
     qs("#pmGo").onclick = async () => {
       const ids = qsa(".pick-acc input:checked", card).map((i) => i.value);
       if (!ids.length) { toast("Выбери хотя бы один аккаунт"); return; }
@@ -245,6 +293,70 @@
         if (view === "lib") loadLib();
       }
     };
+  }
+
+  // --- Музыка ----------------------------------------------------------------------------------------
+  const CAT = { film: "Фильмы", series: "Сериалы", game: "Игры", stream: "Стримы", universal: "Универсальные" };
+  const PLATS = { shorts: "Shorts", tiktok: "TikTok" };
+  let player = null;
+  function playTrack(t, btn) {
+    if (!player) player = new Audio();
+    if (player.dataset.id === t.id && !player.paused) { player.pause(); btn && (btn.innerHTML = '<i class="ti ti-player-play"></i>'); return; }
+    qsa("[data-play] i.ti-player-pause").forEach((i) => i.className = "ti ti-player-play");
+    player.src = t.url; player.dataset.id = t.id; player.currentTime = t.drop || 0; player.play();
+    if (btn) btn.innerHTML = '<i class="ti ti-player-pause"></i>';
+  }
+  function trackRow(t, pickable) {
+    return `<div class="trk" data-id="${esc(t.id)}">
+      <button class="small icon-btn" data-play="${esc(t.id)}" aria-label="Послушать ${esc(t.title)}"><i class="ti ti-player-play"></i></button>
+      <div class="trk-t"><div>${esc(t.title)}</div><small>${esc(t.artist || "")}</small></div>
+      <span class="trk-m">${Math.round(t.bpm || 0) || "?"} BPM</span><span class="trk-m">${esc(t.genre || "")}</span>
+      <span class="trk-m">${esc(t.mood || "")}</span>
+      <span class="trk-c">${(t.categories || []).map((c) => `<span class="tag">${esc(CAT[c] || c)}</span>`).join("")}${(t.platforms || []).map((c) => `<span class="tag">${esc(PLATS[c] || c)}</span>`).join("")}</span>
+      ${pickable ? `<button class="small primary" data-pick="${esc(t.id)}">Выбрать</button>` : ""}</div>`;
+  }
+  function bindTracks(root, items, onPick) {
+    qsa("[data-play]", root).forEach((b) => b.onclick = (e) => { e.stopPropagation(); playTrack(items.find((t) => t.id === b.dataset.play), b); });
+    qsa("[data-pick]", root).forEach((b) => b.onclick = () => { if (player) player.pause(); onPick(items.find((t) => t.id === b.dataset.pick)); });
+  }
+  async function musicPicker(category, onPick) {
+    const m = qs("#pubModal"), card = qs("#pubCard");
+    const f = { category: category === "video" ? "" : category, platform: "", q: "" };
+    const draw = async () => {
+      const r = await call("music_list", f);
+      const items = r.items || [];
+      card.innerHTML = `<div class="row between head"><span class="title">Выбрать музыку</span><button class="icon-btn" id="mpX" aria-label="Закрыть"><i class="ti ti-x"></i></button></div>
+        <div class="filters"><div class="search"><i class="ti ti-search"></i><input type="text" id="mpQ" placeholder="phonk, slowed, Kevin MacLeod" value="${esc(f.q)}"></div>
+        <select id="mpC"><option value="">Все категории</option>${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${f.category === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select id="mpP"><option value="">Shorts и TikTok</option>${Object.entries(PLATS).map(([k, v]) => `<option value="${k}" ${f.platform === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <button class="small" id="mpAuto"><i class="ti ti-wand"></i>Подобрать автоматически</button></div>
+        <div class="trk-list">${items.map((t) => trackRow(t, true)).join("") || `<div class="empty"><b>Треков не нашлось</b>Сними фильтр или добавь музыку в разделе «Музыка».</div>`}</div>`;
+      m.classList.remove("hidden");
+      qs("#mpX").onclick = () => { if (player) player.pause(); m.classList.add("hidden"); };
+      qs("#mpQ").onchange = (e) => { f.q = e.target.value; draw(); };
+      qs("#mpC").onchange = (e) => { f.category = e.target.value; draw(); };
+      qs("#mpP").onchange = (e) => { f.platform = e.target.value; draw(); };
+      qs("#mpAuto").onclick = async () => { const t = await call("music_pick", category, f.platform || null, null); if (t && t.id) { m.classList.add("hidden"); onPick(t); } };
+      bindTracks(card, items, (t) => { m.classList.add("hidden"); onPick(t); });
+    };
+    draw();
+  }
+  async function loadMusic() {
+    const el = qs("#vMusic");
+    const f = st.mf || (st.mf = { q: "", category: "", platform: "" });
+    const r = await call("music_list", f);
+    const items = r.items || [];
+    el.innerHTML = `<div class="v-head"><div><h1>Музыка</h1><p>Треки для монтажа. Пресеты подбирают их сами по категории клипа, здесь можно послушать и поправить разметку.</p></div>
+        <button class="small" id="muImport"><i class="ti ti-folder-plus"></i>Добавить папку с музыкой</button></div>
+      <div class="filters"><div class="search"><i class="ti ti-search"></i><input type="text" id="muQ" placeholder="phonk, slowed, Kevin MacLeod" value="${esc(f.q)}"></div>
+        <select id="muC"><option value="">Все категории</option>${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${f.category === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select id="muP"><option value="">Shorts и TikTok</option>${Object.entries(PLATS).map(([k, v]) => `<option value="${k}" ${f.platform === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div class="panel trk-list">${items.map((t) => trackRow(t, false)).join("") || `<div class="empty"><b>Музыки пока нет</b>Добавь папку с mp3: программа скопирует треки и сама определит темп, жанр и настроение.</div>`}</div>`;
+    qs("#muQ").onchange = (e) => { f.q = e.target.value; loadMusic(); };
+    qs("#muC").onchange = (e) => { f.category = e.target.value; loadMusic(); };
+    qs("#muP").onchange = (e) => { f.platform = e.target.value; loadMusic(); };
+    qs("#muImport").onclick = async () => { toast("Слушаю треки, это займёт пару минут…"); const r2 = await call("music_import"); if (r2.added != null) { toast(`Добавлено треков: ${r2.added}`); loadMusic(); } };
+    bindTracks(el, items, () => {});
   }
 
   // --- Источники -----------------------------------------------------------------------------------
@@ -271,6 +383,8 @@
           <div>
             ${s.kind === "streamer" ? sw(s.id, "watch", S2.watch, "Нарезать после стрима", "Через 5 минут после конца эфира") + sw(s.id, "live_auto", S2.live_auto, "Live-нарезка", "Резать прямо во время стрима, по чату и звуку") : ""}
             ${s.kind === "channel" ? sw(s.id, "autopilot", S2.autopilot, "Автопилот", "Новые видео канала нарезаются сами") : ""}
+            <div class="toggle-row"><span>Что это за контент<small>От этого зависят пресет монтажа и музыка</small></span>
+              <select data-sid="${s.id}" data-key="category"><option value="">Определить само</option>${Object.entries({ film: "Фильм", series: "Сериал", game: "Игра", stream: "Стрим", video: "Видео" }).map(([k, v]) => `<option value="${k}" ${S2.category === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
             <div class="toggle-row"><span>Оформление<small>Пресет для клипов этого источника</small></span>
               <select data-sid="${s.id}" data-key="preset_id"><option value="">Как в настройках</option>${st.presets.map((p) => `<option value="${esc(p.id)}" ${S2.preset_id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
             <div class="lbl" style="padding-top:8px">${linked.length ? "Публикуется в " + esc(linked.map((a) => a.name || a.handle).join(", ")) : "Автопубликация не настроена"}</div>
