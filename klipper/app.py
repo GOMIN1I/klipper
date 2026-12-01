@@ -19,10 +19,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     log = paths.setup_logging()
+    from . import updater
+    if updater.apply_staged():          # новая версия скачана в прошлый раз — ставим и перезапускаемся
+        log.info("update applied, restarting")
+        updater.restart()
     log.info("start %s", paths.VERSION)
     api = Api()
     port = server.start(api, a.port)
     jobs.start_background()
+    updater.start_background()
     url = f"http://127.0.0.1:{port}/index.html"
 
     if a.browser:

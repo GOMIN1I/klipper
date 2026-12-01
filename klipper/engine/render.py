@@ -80,13 +80,21 @@ def _cover_scale(dw: int, dh: int) -> str:
 def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: Path | None = None,
           filler: Path | None = None, picture: tuple[str, list[int]] | None = None, particles: Path | None = None,
           size: tuple[int, int] = (1080, 1920), bitrate: str = "high", audio_extra: Path | None = None,
-          extra_audio_gain: float = 0.25, video_only_preview: bool = False) -> list[str]:
+          extra_audio_gain: float = 0.25, video_only_preview: bool = False, uniq: dict | None = None,
+          dopa: dict | None = None) -> list[str]:
+    """dur — длительность ГОТОВОГО клипа. uniq["speed"] > 1 берёт из источника dur·speed секунд и ускоряет.
+    dopa: {"vf": [...], "stickers": [...], "sfx": [...], "hook": png|None} из dopamine.py."""
+    from . import uniq as uq
+    uniq = uniq or {}
+    dopa = dopa or {}
+    speed = float(uniq.get("speed", 1.0) or 1.0)
     sw, sh, _ = media.probe_video(src)
     if not sw:
         raise RuntimeError("не читается видео")
     k = sw / geo["w"]
     W, H = size
-    inputs: list[list[str]] = [["-ss", f"{start:.3f}", "-t", f"{dur + 0.05:.3f}", "-i", str(src)]]
+    inputs: list[list[str]] = [["-ss", f"{start:.3f}", "-t", f"{dur * speed + 0.05:.3f}", "-i", str(src)]]
+    vpts = f"setpts=(PTS-STARTPTS)/{speed:.5f},fps={FPS}" if abs(speed - 1) > 1e-4 else f"fps={FPS},setpts=PTS-STARTPTS"
     chains: list[str] = []
     uses = (1 if geo.get("bg") else 0) + len(geo.get("under", [])) + len(geo["pieces"])
     hides = []
@@ -101,8 +109,8 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
                           [dx + (ix - x) * dw / w, dy + (iy - y) * dh / h, (ix2 - ix) * dw / w, (iy2 - iy) * dh / h]))
     uses += len(hides)
     labels = [f"s{i}" for i in range(max(1, uses))]
-    chains.append(f"[0:v]fps={FPS},setpts=PTS-STARTPTS,format=yuv420p,split={len(labels)}" + "".join(f"[{l}]" for l in labels)
-                  if len(labels) > 1 else f"[0:v]fps={FPS},setpts=PTS-STARTPTS,format=yuv420p[s0]")
+    chains.append(f"[0:v]{vpts},format=yuv420p,split={len(labels)}" + "".join(f"[{l}]" for l in labels)
+                  if len(labels) > 1 else f"[0:v]{vpts},format=yuv420p[s0]")
     li = 0
     cur = "base"
     if geo.get("bg"):
@@ -120,7 +128,9 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
         nonlocal cur, n
         n += 1
         nxt = f"c{n}"
-        chains.append(f"[{cur}][{layer}]overlay=x={int(round(x))}:y={int(round(y))}{extra}[{nxt}]")
+        xs = str(int(round(x))) if isinstance(x, (int, float)) else f"'{x}'"
+        ys = str(int(round(y))) if isinstance(y, (int, float)) else f"'{y}'"
+        chains.append(f"[{cur}][{layer}]overlay=x={xs}:y={ys}{extra}[{nxt}]")
         cur = nxt
 
     for u in geo.get("under", []):
@@ -151,7 +161,7 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
         chains.append(f"[{idx}:v]fps={FPS},setpts=PTS-STARTPTS,{_cover_scale(_ev(dw), _ev(dh))},format=yuv420p[fill]")
         ov("fill", dx, dy, ":eof_action=repeat")
     fx = geo.get("fx") or {}
-    post = []
+    post = uq.video_filters(uniq, W, H) if (W, H) == (1080, 1920) or uniq.get("any_size") else []
     if fx.get("hue"):
         post.append(f"hue=h={fx['hue']}")
     zf = layout.zoom_factor(fx)
@@ -164,6 +174,7 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
         post.append(f"noise=alls={int(fx['grain'])}:allf=t")
     if fx.get("vignette"):
         post.append("vignette=PI/5")
+    post += list(dopa.get("vf") or [])
     if post:
         n += 1
         chains.append(f"[{cur}]{','.join(post)}[c{n}]")
@@ -185,6 +196,20 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
         inputs.append(["-stream_loop", "-1", "-i", str(particles)])
         chains.append(f"[{idx}:v]fps={FPS},setpts=PTS-STARTPTS,scale={W}:{H},colorkey=0x000000:0.25:0.15[pt]")
         ov("pt", 0, 0, ":eof_action=repeat")
+    for i, stk in enumerate(dopa.get("stickers") or []):
+        idx = len(inputs)
+        d = float(stk.get("dur", 1.1))
+        inputs.append(["-loop", "1", "-framerate", str(FPS), "-t", f"{d:.2f}", "-i", stk["png"]])
+        t0 = float(stk["t"])
+        chains.append(f"[{idx}:v]format=rgba,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={d - 0.25:.2f}:d=0.25:alpha=1,"
+                      f"setpts=PTS-STARTPTS+{t0:.3f}/TB[stk{i}]")
+        ov(f"stk{i}", stk["x"], f"{stk['y']}-30*max(0,1-(t-{t0:.2f})*6)", ":eof_action=pass")
+    if dopa.get("hook"):
+        idx = len(inputs)
+        hd = float(dopa.get("hook_dur", 2.6))
+        inputs.append(["-loop", "1", "-framerate", str(FPS), "-t", f"{hd:.2f}", "-i", str(dopa["hook"])])
+        chains.append(f"[{idx}:v]format=rgba,fade=t=out:st={hd - 0.3:.2f}:d=0.3:alpha=1[hook]")
+        ov("hook", "(W-w)/2", int(dopa.get("hook_y", 300)), ":eof_action=pass")
     if track:
         idx = len(inputs)
         inputs.append(["-f", "concat", "-safe", "0", "-i", str(track)])
@@ -206,21 +231,35 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
     amap = []
     if has_a and not video_only_preview:
         fade_out = max(0.0, dur - 0.3)
+        af = ",".join(["asetpts=PTS-STARTPTS", "aresample=48000", *uq.audio_filters(uniq),
+                       "afade=t=in:d=0.12", f"afade=t=out:st={fade_out:.2f}:d=0.3"])
+        mix = ["[a0]"]
+        parts_a = [f"[0:a]{af}[a0]"]
         if audio_extra:
             idx = len(inputs)
             inputs.append(["-stream_loop", "-1", "-i", str(audio_extra)])
-            chains.append(f"[0:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.12,afade=t=out:st={fade_out:.2f}:d=0.3[a0];"
-                          f"[{idx}:a]volume={extra_audio_gain}[a1];[a0][a1]amix=inputs=2:duration=first:normalize=0[aout]")
+            parts_a.append(f"[{idx}:a]volume={extra_audio_gain}[a1]")
+            mix.append("[a1]")
+        for i, fx_s in enumerate(dopa.get("sfx") or []):
+            idx = len(inputs)
+            inputs.append(["-i", str(fx_s["file"])])
+            ms = int(max(0.0, float(fx_s["t"])) * 1000)
+            parts_a.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,adelay={ms}|{ms},"
+                           f"volume={float(fx_s.get('gain', 0.35)):.3f}[x{i}]")
+            mix.append(f"[x{i}]")
+        if len(mix) > 1:
+            parts_a.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
         else:
-            chains.append(f"[0:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.12,afade=t=out:st={fade_out:.2f}:d=0.3[aout]")
+            parts_a[0] = parts_a[0].replace("[a0]", "[aout]")
+        chains.append(";".join(parts_a))
         amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
     for i in inputs:
         cmd += i
     cmd += ["-filter_complex", ";".join(chains), "-map", "[vout]", *amap, "-t", f"{dur:.3f}"]
     vb, vmax = BITRATES.get(bitrate, BITRATES["high"])
-    cmd += encoder_args(vb, vmax)
-    cmd += ["-pix_fmt", "yuv420p", "-r", str(FPS), "-movflags", "+faststart", "-tag:v", "avc1", str(out)]
+    cmd += encoder_args(uq.scale_bitrate(vb, uniq), uq.scale_bitrate(vmax, uniq))
+    cmd += ["-pix_fmt", "yuv420p", "-r", str(FPS), "-movflags", "+faststart", "-tag:v", "avc1", *uq.output_args(uniq), str(out)]
     return cmd
 
 

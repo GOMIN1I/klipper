@@ -6,8 +6,30 @@
 <link rel="stylesheet" href="vendor/tabler-icons.min.css">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="mac.css">
+<link rel="stylesheet" href="studio.css">
 </head>
 <body>
+<div class="shell">
+<nav class="rail" aria-label="Разделы">
+  <div class="rail-brand"><img src="logo.svg" alt=""><span>Клиппер</span></div>
+  <button class="rail-btn" data-view="home"><i class="ti ti-home-2"></i><span>Главная</span></button>
+  <button class="rail-btn" data-view="cut"><i class="ti ti-scissors"></i><span>Нарезка</span></button>
+  <button class="rail-btn" data-view="live"><i class="ti ti-broadcast"></i><span>Live</span><em class="rail-dot hidden" id="railLive"></em></button>
+  <button class="rail-btn" data-view="lib"><i class="ti ti-layout-grid"></i><span>Клипы</span><em class="rail-count" id="railLib"></em></button>
+  <button class="rail-btn" data-view="src"><i class="ti ti-users"></i><span>Источники</span></button>
+  <button class="rail-btn" data-view="pub"><i class="ti ti-send"></i><span>Публикация</span><em class="rail-count" id="railPub"></em></button>
+  <button class="rail-btn" data-view="style"><i class="ti ti-wand"></i><span>Монтаж и уникализация</span></button>
+  <div class="rail-sp"></div>
+  <div class="rail-job hidden" id="railJob"><div class="rail-job-t" id="railJobT"></div><div class="bar"><div id="railJobBar"></div></div></div>
+</nav>
+<main class="stage">
+<section class="view" data-view="home" id="vHome"></section>
+<section class="view" data-view="live" id="vLive"></section>
+<section class="view" data-view="lib" id="vLib"></section>
+<section class="view" data-view="src" id="vSrc"></section>
+<section class="view" data-view="pub" id="vPub"></section>
+<section class="view" data-view="style" id="vStyle"></section>
+<section class="view" data-view="cut" id="vCut">
 <div class="app">
   <header class="top">
     <div class="brand"><img src="logo.svg" alt=""><span>Клиппер</span></div>
@@ -742,6 +764,11 @@
     <span class="st-item" id="footVer"></span>
   </footer>
 </div>
+</section>
+</main>
+</div>
+<div class="modal hidden" id="pubModal"><div class="card modal-card pub-card" id="pubCard"></div></div>
+<div class="toast hidden" id="toast" role="status"></div>
 
 <div class="modal hidden" id="camModal">
   <div class="card modal-card">
@@ -944,6 +971,7 @@
   <div class="err" id="plErr"></div>
   <div class="row end"><button id="plNo">Отмена</button><button class="primary" id="plGo">Нарезать выбранные</button></div></div></div>
 <script src="mac.js"></script>
+<script src="studio.js"></script>
 
 </body>
 </html>

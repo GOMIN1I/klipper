@@ -10,3 +10,4 @@ send2trash>=1.8
 keyring>=25.0
 pystray>=0.19
 mcp>=2.3
+playwright>=1.48

@@ -17,6 +17,8 @@ PER_TAB = ["sliders", "skip_casino", "censor", "sub_position", "sub_color", "sub
 
 # Оформление, которое уходит в пресет (всё, что не про источник/программу)
 LOOK_KEYS = [k for k in PER_TAB if k not in ("output_dir", "no_repeat", "keywords", "skip_casino", "sliders")] + [
+    "uq_profile", "uq_levels", "dp_punch", "dp_shake", "dp_flash", "dp_emoji", "dp_sfx", "dp_sfx_volume",
+    "dp_hook", "dp_hook_text", "dp_intensity", "dp_sat_folder", "dp_sfx_folder",
     "subtitles", "frame", "facecam_auto", "crop_x", "crop_y", "crop_zoom", "fill_blur", "fill_band", "cam_pos",
     "cam_height", "cam_width", "cam_bands", "game_fill", "image", "image_size", "image_x", "image_y",
     "sliders", "clips", "min_length", "length", "skip_casino"]
@@ -40,7 +42,7 @@ COMMON: dict[str, Any] = {
 DEFAULTS: dict[str, Any] = {
     # программа
     "mode": "twitch", "channel": "", "watch": False, "watch_more": [], "channel_presets": {},
-    "update_check": False, "rate_sort": "best", "v_rate_sort": "best",
+    "update_check": True, "rate_sort": "best", "v_rate_sort": "best",
     "whisper_model": "small", "language": "ru", "speech_engine": "auto",
     "cookies_browser": "", "clipboard_watch": True,
     "export_square": False, "export_wide": False, "bitrate": "high",
@@ -63,6 +65,15 @@ DEFAULTS: dict[str, Any] = {
     "v_zoom": 0, "v_split": False, "v_split_pos": "top", "v_split_h": 40, "v_media_size": 60,
     "v_bottom_text": "", "v_bottom_image": "", "v_bottom_size": 64, "v_video_shift": 0,
     "v_media_shift": 0, "v_bottom_shift": 0,
+    # уникализация (engine/uniq.py) и дофаминовые вставки (engine/dopamine.py)
+    "uq_profile": "medium", "uq_levels": {"zoom": 5, "drift": 4, "color": 5, "hue": 4, "noise": 3, "speed": 5, "pitch": 4,
+                                          "eq": 5, "mirror": 0, "tilt": 3, "meta": 10},
+    "dp_punch": True, "dp_shake": False, "dp_flash": False, "dp_emoji": True, "dp_sfx": True, "dp_sfx_volume": 35,
+    "dp_hook": False, "dp_hook_text": "", "dp_intensity": 6, "dp_sat_folder": "", "dp_sfx_folder": "",
+    # live-режим (live.py)
+    "live_quality": 720, "live_buffer_min": 20, "live_keep_full": False, "live_sensitivity": 6, "live_min_gap": 75,
+    "live_max_per_hour": 12, "live_pre": 35, "live_post": 20,
+    "updates_auto": True,
     # вкладка «Кино»
     "film": False, "film_rights_hint_shown": False, "film_audio_track": 0,
 }

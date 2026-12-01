@@ -129,7 +129,8 @@ def rerender(file: str, top: str, bottom: str, mode: str, s0, e0, look, ws, cam)
     info = pipeline.render_clip(meta, None, {"start": start, "end": end, "peak": c.get("peak", start)}, s,
                                 "twitch" if mode == "twitch" else "video", tmp, c.get("seed", random.randrange(1 << 30)),
                                 top_text=top, bottom_text=bottom, look=look,
-                                cam_override=cam or None, words_override=[x for x in w if start - 1 <= x[0] <= end + 1])
+                                cam_override=cam or None, words_override=[x for x in w if start - 1 <= x[0] <= end + 1],
+                                beats=c.get("beats"), uniq_p=c.get("uniq"))
     tmp.replace(out)
     render.thumb(out, min(end - start - 0.2, 1.0), Path(c["thumb"]))
     upd = {"start": start, "end": end, "t": start, "length": int(round(end - start)), "top_text": top,

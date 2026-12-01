@@ -73,7 +73,9 @@ class Runner:
     def _emit_queue(self):
         events.emit("queue", **self.state())
 
-    def start(self, source: str, mode: str, replace_ok: bool, span=None, auto=False) -> dict:
+    def start(self, source: str, mode: str, replace_ok: bool, span=None, auto=False, extra: dict | None = None) -> dict:
+        """extra: доп. поля задания — overrides (настройки поверх), chat_times (сек. от начала файла),
+        source_id (карточка источника), live (клип из live-режима), label."""
         from .engine import sources
         source = (source or "").strip().strip('"')
         if not source:
@@ -93,6 +95,8 @@ class Runner:
                 return {"confirm": n}
         job = {"id": uuid.uuid4().hex[:8], "source": source, "mode": mode, "span": span, "replace": replace_ok,
                "label": sources.label(source), "key": key, "kind": kind, "auto": auto}
+        if extra:
+            job.update(extra)
         with self.lock:
             busy = self.current is not None
             self.items.append(job)
@@ -189,8 +193,22 @@ def _watch_loop():
         try:
             from .engine import sources
             s = store().settings()
-            chans = [c for c in [s.get("channel")] + list(s.get("watch_more") or []) if c]
-            if not s.get("watch") or not chans:
+            from . import library
+            try:
+                library.autopilot_tick()
+            except Exception:  # noqa: BLE001
+                log.exception("autopilot")
+            try:
+                from . import live
+                live.autostart(library.live_channels())
+            except Exception:  # noqa: BLE001
+                log.debug("live autostart", exc_info=True)
+            src_ids = {}
+            for nick, sid in library.watch_channels():
+                src_ids[nick.lower()] = sid
+            chans = [c for c in ([s.get("channel")] + list(s.get("watch_more") or []) if s.get("watch") else []) if c]
+            chans += [n for n in src_ids if n not in [c.lower() for c in chans]]
+            if not chans:
                 _set_watch("")
                 continue
             live_now = []
@@ -207,7 +225,8 @@ def _watch_loop():
                     st["ended"] = 0
                     if vod:
                         _apply_channel_preset(ch)
-                        runner().start(vod, "twitch", True, None, auto=True)
+                        runner().start(vod, "twitch", True, None, auto=True,
+                                       extra={"source_id": src_ids.get(ch.lower())} if src_ids.get(ch.lower()) else None)
             _set_watch(("Идёт стрим: " + ", ".join(live_now) + ". Нарежу через 5 минут после конца")
                        if live_now else "Слежу за каналами: " + ", ".join(chans))
         except Exception:  # noqa: BLE001
@@ -244,6 +263,11 @@ def _gori_loop():
 def start_background():
     runner()
     threading.Thread(target=_watch_loop, daemon=True, name="watch").start()
+    try:
+        from . import publish
+        publish.start_scheduler()
+    except Exception:  # noqa: BLE001
+        log.exception("publish scheduler")
     from .engine.pipeline import gori_available
     if gori_available():
         threading.Thread(target=_gori_loop, daemon=True, name="gori").start()

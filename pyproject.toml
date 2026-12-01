@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "klipper-mac"
-version = "1.0.0"
+version = "2.0.0"
 description = "Клиппер для Mac: нарезка стримов, видео и фильмов в вертикальные клипы"
 requires-python = ">=3.11"
 dependencies = [
   "pywebview>=6.0", "yt-dlp>=2026.11.23", "numpy>=2.0", "pillow>=11.0", "opencv-python-headless>=4.10",
   "faster-whisper>=1.2", "requests>=2.32", "anthropic>=2.0", "pyobjc-framework-Vision>=11.0", "mcp>=2.3",
+  "playwright>=1.48",
 ]
 
 [project.optional-dependencies]
@@ -23,7 +24,7 @@ klipper-mcp = "klipper.mcp_server:main"
 klipper-app = "klipper.app:main"
 
 [tool.setuptools]
-packages = ["klipper", "klipper.engine", "klipper.integrations"]
+packages = ["klipper", "klipper.engine", "klipper.integrations", "klipper.publish"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

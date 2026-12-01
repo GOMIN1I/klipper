@@ -8,7 +8,10 @@ from pathlib import Path
 
 from . import PLATFORM
 
-VERSION = f"1.0.0-{PLATFORM}"
+try:
+    VERSION = (Path(__file__).resolve().parent.parent / "VERSION").read_text(encoding="utf-8").strip()
+except OSError:
+    VERSION = "1.0.0"
 
 ROOT = Path(__file__).resolve().parent.parent          # klipper-mac/
 UI_DIR = ROOT / "ui"

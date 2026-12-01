@@ -38,7 +38,7 @@ def classify(text: str) -> dict:
         return {"kind": "unknown"}
     if t.startswith("file://"):
         t = urllib.parse.unquote(t[7:])
-    if t.startswith(("/", "~")):
+    if t.startswith(("/", "~", "\\\\")) or re.match(r"^[A-Za-z]:[\\/]", t):     # Mac/Linux, C:\..., \\server
         p = Path(t).expanduser()
         if p.is_dir():
             vids = sorted(x for x in p.iterdir() if x.suffix.lower() in VIDEO_EXT)
@@ -222,7 +222,7 @@ def side_subtitles(video: Path) -> Path | None:
 
 # --- Twitch: чат записи, статус канала ---------------------------------------------------------
 GQL = "https://gql.twitch.tv/gql"
-CLIENT_ID = "kimne78kifqshvvlihayc2r00tttgo"   # публичный id веб-плеера Twitch, как у любого зрителя
+CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"   # публичный id веб-плеера Twitch, как у любого зрителя
 
 
 def _gql(body, tries: int = 3) -> dict | list:

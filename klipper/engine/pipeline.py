@@ -38,6 +38,11 @@ def tab_settings(job: dict) -> dict:
         pid = (s.get("channel_presets") or {}).get(ch.lower()) if ch else None
         if pid:
             s = {**s, **(presets.look_of(pid) or {})}
+    if job.get("source_id"):
+        from .. import library, presets
+        pid = library.preset_for(job["source_id"])
+        if pid:
+            s = {**s, **(presets.look_of(pid) or {})}
     s = {**s, **(job.get("overrides") or {})}
     v = st.tab_view(s, "video" if mode in ("video", "film") else "twitch")
     if mode in ("video", "film"):
@@ -153,25 +158,42 @@ def make_text_layer(s: dict, mode: str, info: dict, top_text: str, bottom_text: 
 
 def render_clip(meta: dict, tr: dict | None, m: dict, s: dict, mode: str, out: Path, seed: int, ctx=None,
                 frac=(0.0, 1.0), top_text: str = "", bottom_text: str = "", look: dict | None = None,
-                cam_override=None, words_override=None, label: str = "Собираю клип") -> dict:
+                cam_override=None, words_override=None, label: str = "Собираю клип", sig: dict | None = None,
+                chat: list[float] | None = None, beats: list[dict] | None = None, uniq_p: dict | None = None) -> dict:
+    """beats — сильные точки с абсолютным временем "at" (для правки клипа берутся сохранённые)."""
+    from . import dopamine, uniq
     src = Path(meta["path"])
     a, b = m["start"], m["end"]
-    dur = b - a
     rnd = random.Random(seed)
     look = look or {}
+    up = uniq_p if uniq_p is not None else uniq.params(uniq.levels_of(s), seed)
+    speed = float(up.get("speed", 1.0) or 1.0)
+    dur = (b - a) / speed
     info = clip_geometry(src, s, mode, a, b, rnd, cam_override, look)
     words = words_override if words_override is not None else (transcribe.words_in(tr, a, b) if tr else [])
-    rel = [[max(0.0, w[0] - a), max(0.0, w[1] - a), w[2]] for w in words]
+    rel = [[max(0.0, (w[0] - a) / speed), max(0.0, (w[1] - a) / speed), w[2]] for w in words]
     base, sub_y = make_text_layer(s, mode, info, top_text, bottom_text, look)
     work = paths.TEMP / f"r_{out.stem}_{seed}"
     shutil.rmtree(work, ignore_errors=True)
     track = text.build_track(work, dur, base, rel if sub_y is not None else None, s, sub_y)
+    dopa = None
+    if dopamine.enabled(s):
+        if beats is None:
+            n = max(1, min(6, int(round(1 + int(s.get("dp_intensity", 6)) / 3))))
+            beats = [{**bt, "at": round(a + bt["t"], 2)} for bt in dopamine.beats(sig, chat, words, a, b, max_n=n)]
+        rel_b = [{**bt, "t": bt["at"] - a} for bt in beats if a + 0.3 <= bt.get("at", -1) <= b - 0.5]
+        dopa = dopamine.from_beats(rel_b, s, seed, speed)
+        hook = dopamine.hook_text(s, seed)
+        if hook:
+            dopa["hook"] = dopamine.hook_png(hook, s, work)
+            dopa["hook_y"] = 1290
     filler = None
     g = info["geo"]
     if g.get("filler"):
         from . import anims
         fw, fh = int(g["filler"][2]), int(g["filler"][3])
-        filler = anims.make(s.get("anim", "random"), s, fw, fh, dur, seed)
+        sat = _satisfying(s, seed)
+        filler = sat or anims.make(s.get("anim", "random"), s, fw, fh, dur, seed)
     picture = None
     if mode == "twitch" and s.get("image") and Path(s["image"]).exists():
         iw, ih = media.media_size(s["image"])
@@ -186,9 +208,18 @@ def render_clip(meta: dict, tr: dict | None, m: dict, s: dict, mode: str, out: P
         from . import anims
         particles = anims.particles(info["fx"]["particles"])
     render.render(src, a, dur, g, out, ctx, frac, label, track=track, filler=filler, picture=picture, particles=particles,
-                  bitrate=s.get("bitrate", "high"))
+                  bitrate=s.get("bitrate", "high"), uniq=up, dopa=dopa)
     shutil.rmtree(work, ignore_errors=True)
-    return {**info, "words": words}
+    return {**info, "words": words, "uniq": up, "beats": beats or [], "out_dur": dur}
+
+
+def _satisfying(s: dict, seed: int) -> Path | None:
+    """Случайное «залипательное» видео из папки пользователя для нижней половины кадра."""
+    folder = s.get("dp_sat_folder") or ""
+    if not folder or not Path(folder).is_dir():
+        return None
+    vids = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv", ".m4v"))
+    return random.Random(seed).choice(vids) if vids else None
 
 
 def export_variant(meta: dict, tr, m: dict, s: dict, out: Path, size: tuple[int, int]) -> Path:
@@ -219,6 +250,8 @@ def run(job: dict, ctx) -> dict:
     span = job.get("span")
     meta = analysis.resolve(job["source"], s, ctx, span if kind["kind"] != "file" else None)
     an = analysis.analyze(meta, s, ctx)
+    if job.get("chat_times") and not an["chat"]:
+        an["chat"] = [float(t) for t in job["chat_times"]]
     dur = meta["duration"]
     local_span = None
     if span and kind["kind"] == "file":
@@ -299,7 +332,10 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             k += 1
         seed = random.randrange(1 << 30)
         info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),
-                           top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}")
+                           top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}",
+                           sig=an.get("sig"), chat=an.get("chat"))
+        from . import virality, uniq as uqm
+        viral = virality.rate(an.get("sig"), words, an.get("chat"), m["start"], m["end"], mode=mode)
         exports = {}
         if s.get("export_square"):
             exports["1:1"] = str(export_variant(meta, an["tr"], m, s, out.with_name(out.stem + "_1x1.mp4"), (1080, 1080)))
@@ -318,7 +354,12 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
              "src_title": meta["title"], "src_url": meta.get("webpage_url", ""), "mode": mode, "peak": m.get("peak"),
              "meta": pm, "words": words, "seed": seed, "exports": exports, "gori": None,
              "rights_gori": (extra_meta or {}).get("rights_gori") or _rights(meta, mode, s),
-             "series": (extra_meta or {}).get("series") or _series(meta, mode)}
+             "series": (extra_meta or {}).get("series") or _series(meta, mode),
+             "title": pm.get("title") or name, "created": dt.datetime.now().timestamp(), "viral": viral,
+             "mat": bool(viral.get("mat", 0) >= 1), "mat_auto": True, "uniq": info.get("uniq") or {},
+             "uniq_info": uqm.describe(info.get("uniq") or {}), "uniq_strength": uqm.strength(info.get("uniq") or {}),
+             "beats": info.get("beats") or [], "source_id": job.get("source_id") or _source_for(meta, mode, job, extra_meta),
+             "live": bool(job.get("live")), "tags": [], "posts": []}
         if extra_meta:
             c.update({k: v for k, v in extra_meta.items() if k not in ("rights_gori", "series")})
         if rated:
@@ -330,6 +371,11 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         clips.append(c)
         store().set_clips(str(folder), before + clips)
         ctx.clip(c)
+        try:
+            from .. import publish
+            publish.auto_plan_new_clip(c)
+        except Exception:  # noqa: BLE001
+            log.debug("autopublish skipped", exc_info=True)
         if s.get("gori_on") and gori_available():
             try:
                 from ..integrations import gori
@@ -343,7 +389,22 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
     return clips
 
 
+def _source_for(meta: dict, mode: str, job: dict, extra_meta: dict | None = None) -> str | None:
+    """Карточка источника для клипа: находит или создаёт (стример / канал / сериал / файл)."""
+    try:
+        from .. import library
+        sid = library.source_for_meta(meta, mode, job, extra_meta)
+        job["source_id"] = sid
+        return sid
+    except Exception:  # noqa: BLE001
+        log.debug("source_for", exc_info=True)
+        return None
+
+
 def gori_available() -> bool:
+    from .. import IS_WIN
+    if IS_WIN:
+        return False
     try:
         from ..integrations import gori  # noqa: F401  (в Windows-сборке модуля нет)
         return True
@@ -409,8 +470,9 @@ def test_render(mode: str, source: str = "") -> dict:
     m = {"start": a, "end": min(d, a + 8), "peak": a + 4}
     top = s.get("top_text") if s.get("top_mode") == "fixed" else "надпись из клипа"
     tab = "twitch" if mode == "twitch" else "video"
+    demo_beats = [{"at": a + 2.2, "t": 2.2, "kind": "laugh", "power": 0.8}, {"at": a + 5.6, "t": 5.6, "kind": "loud", "power": 0.6}]
     render_clip(meta, tr, m, s, tab, out, random.randrange(1 << 30), top_text=top if s.get("top_mode") != "off" else "",
-                bottom_text=s.get("v_bottom_text", "") if tab == "video" else "", words_override=words)
+                bottom_text=s.get("v_bottom_text", "") if tab == "video" else "", words_override=words, beats=demo_beats)
     return {"file": str(out), "url": server.media_url(out)}
 
 

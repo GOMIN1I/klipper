@@ -458,15 +458,20 @@ class Api:
 
     @safe
     def update_info(self):
-        return {"enabled": False, "version": paths.VERSION, "auto": False, "upd": {"state": "idle"}}
+        from . import updater
+        return {"enabled": bool(updater.repo()), "version": updater.version(), "auto": True, "upd": updater.state()}
 
     @safe
     def update_check(self):
-        return {"error": "Mac-версия обновляется заменой папки программы"}
+        import threading
+        from . import updater
+        threading.Thread(target=updater.check, kwargs={"force": True}, daemon=True).start()
+        return {"ok": True}
 
     @safe
     def update_restart(self):
-        return {"error": "Обновление недоступно"}
+        from . import updater
+        return updater.restart_now()
 
     # --- новое: GORI, кино, буфер ------------------------------------------------------------
     @safe
@@ -545,6 +550,185 @@ class Api:
         t = osutil.clipboard_get().strip()
         k = sources.classify(t)
         return {"link": t, **k} if k.get("kind") not in (None, "unknown", "file") and t.startswith("http") else {}
+
+    # --- Студия: библиотека клипов, карточки источников ----------------------------------------------
+    @safe
+    def lib_clips(self, f=None):
+        from . import library
+        return library.clips(f or {})
+
+    @safe
+    def lib_clip_update(self, file, patch):
+        from . import library
+        return library.clip_update(file, patch or {})
+
+    @safe
+    def lib_export(self, file):
+        from . import library
+        return library.export(file)
+
+    @safe
+    def lib_reuniq(self, file, profile=None):
+        from . import library
+        return library.reuniq(file, profile)
+
+    @safe
+    def lib_delete(self, files):
+        for f in files or []:
+            self.delete_clip(f)
+        return {"ok": True}
+
+    @safe
+    def src_list(self):
+        from . import library
+        return {"items": library.list_sources(), "presets": self._presets()["items"]}
+
+    @safe
+    def src_add(self, text):
+        from . import library
+        return library.add_source(text)
+
+    @safe
+    def src_update(self, sid, patch):
+        from . import library
+        return library.update_source(sid, patch or {})
+
+    @safe
+    def src_remove(self, sid):
+        from . import library
+        return library.remove_source(sid)
+
+    @safe
+    def src_cut_latest(self, sid):
+        """«Нарезать последнее»: последняя запись стримера или последнее видео канала."""
+        from . import library
+        from .engine import sources
+        s = library._get(sid)
+        if not s:
+            return {"error": "Источник не найден"}
+        if s["kind"] == "streamer":
+            vod = sources.latest_vod(s["name"])
+            if not vod:
+                return {"error": "Не нашёл записей стримов у " + s["name"]}
+            return jobs.runner().start(vod, "twitch", True, None, extra={"source_id": sid})
+        if s["kind"] == "channel":
+            items = sources.playlist(s["url"])
+            if not items:
+                return {"error": "На канале не нашлось видео"}
+            return jobs.runner().start(items[0]["url"], "video", True, None, extra={"source_id": sid})
+        if s["kind"] in ("series", "film") and s.get("url"):
+            return jobs.runner().start(s["url"], "film", True, None, extra={"source_id": sid})
+        return {"error": "Для этого источника нарезка запускается с главного экрана"}
+
+    # --- уникализация ------------------------------------------------------------------------------
+    @safe
+    def uniq_info(self):
+        from .engine import uniq
+        s = store().settings()
+        p = uniq.params(uniq.levels_of(s), 7)
+        return {"profiles": uniq.PROFILE_NAMES, "levels": uniq.levels_of(s), "presets": uniq.PROFILES,
+                "example": uniq.describe(p), "strength": uniq.strength(p)}
+
+    # --- live-режим ----------------------------------------------------------------------------------
+    @safe
+    def live_start(self, channel, source_id=None):
+        from . import library, live
+        if not source_id and channel:
+            try:
+                source_id = (library.add_source(channel).get("source") or {}).get("id")
+            except Exception:  # noqa: BLE001
+                source_id = None
+        return live.start(channel, source_id)
+
+    @safe
+    def live_stop(self, sid):
+        from . import live
+        return live.stop(sid)
+
+    @safe
+    def live_list(self):
+        from . import live
+        return {"sessions": live.sessions()}
+
+    @safe
+    def live_mark(self, sid):
+        from . import live
+        return live.mark_moment(sid)
+
+    @safe
+    def live_clear(self):
+        from . import live
+        live.clear_ended()
+        return {"sessions": live.sessions()}
+
+    # --- аккаунты и публикация --------------------------------------------------------------------------
+    @safe
+    def acc_list(self):
+        from . import publish
+        return {"items": publish.accounts()}
+
+    @safe
+    def acc_add(self, platform, name):
+        from . import publish
+        return publish.account_add(platform, name)
+
+    @safe
+    def acc_update(self, aid, patch):
+        from . import publish
+        return publish.account_update(aid, patch or {})
+
+    @safe
+    def acc_remove(self, aid):
+        from . import publish
+        return publish.account_remove(aid)
+
+    @safe
+    def acc_login(self, aid):
+        from . import publish
+        return publish.account_login(aid)
+
+    @safe
+    def acc_check(self, aid):
+        from . import publish
+        return publish.account_check(aid)
+
+    @safe
+    def posts_list(self, status=None, account_id=None):
+        from . import publish
+        return {"items": publish.posts(status or None, account_id or None)}
+
+    @safe
+    def posts_schedule(self, files, account_ids, when="auto", caption=None):
+        from . import publish
+        return publish.schedule(list(files or []), list(account_ids or []), when, caption or None)
+
+    @safe
+    def post_action(self, pid, action):
+        from . import publish
+        fn = {"cancel": publish.cancel, "retry": publish.retry, "now": publish.post_now,
+              "remove": publish.remove_post}.get(action)
+        return fn(pid) if fn else {"error": "неизвестное действие"}
+
+    # --- сводка для главной ---------------------------------------------------------------------------
+    @safe
+    def dashboard(self):
+        from . import library
+        lib = library.clips({"limit": 8})
+        out = {"recent": lib["items"][:8], "total": lib["total"], "counts": lib["counts"],
+               "sources": len(library.list_sources()), "queue": jobs.runner().state()}
+        try:
+            from . import publish
+            ps = publish.posts(None, None)
+            out["upcoming"] = [p for p in ps if p.get("status") == "planned"][:6]
+            out["accounts"] = len(publish.accounts())
+        except Exception:  # noqa: BLE001
+            out["upcoming"], out["accounts"] = [], 0
+        try:
+            from . import live
+            out["live"] = [x for x in live.sessions() if x.get("state") in ("connecting", "recording")]
+        except Exception:  # noqa: BLE001
+            out["live"] = []
+        return out
 
 
 def new_id() -> str:
