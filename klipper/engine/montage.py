@@ -340,6 +340,10 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
         m_start += first
         beats = [x - first for x in beats if x - first >= 0]
         strong = [x - first for x in strong if x - first >= 0]
+    # музыка играет с обычной скоростью, а видео ускорено: доля музыки в момент t звучит на таймлайне в t·speed
+    sp = float((p.get("uniq") or {}).get("speed", 1.0) or 1.0)
+    beats = [x * sp for x in beats]
+    strong = [x * sp for x in strong]
     if cuts.get("mode") == "beat" and not (keep and any(sg.get("manual") for sg in keep.get("segments", []))):
         segs = _snap_segments(segs, beats, cuts.get("snap", 0.2))
     edit: dict = {"version": 1, "preset": preset_id, "category": category, "src": str(base), "offset": offset,

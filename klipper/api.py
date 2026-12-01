@@ -783,10 +783,11 @@ class Api:
                 "styles": subrender.styles(), "looks": {k: {"name": v.get("name", k)} for k, v in montage.looks().items()}}
 
     @safe
-    def edit_preset(self, file, preset_id, keep_manual=True):
+    def edit_preset(self, file, preset_id, keep_manual=True, edit=None):
+        """edit — текущий (ещё не сохранённый) монтаж из редактора: его ручные правки тоже сохраняются."""
         from .engine import montage
         c = self._clip(file)
-        old = c.get("edit") or {}
+        old = edit or c.get("edit") or {}
         base = old.get("src") or montage.ensure_base(c)
         cat = c.get("category") or "video"
         edit = montage.build_edit(base=base, offset=old.get("offset", max(0.0, c["start"] - montage.PAD)),

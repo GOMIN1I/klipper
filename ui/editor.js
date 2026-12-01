@@ -929,13 +929,13 @@
     const sc = (ed.zoom_base || 1) * fs.zoom;
     el.cam.style.transform = `translate(${(fs.tx * E.fw).toFixed(2)}px, ${(fs.ty * E.fw).toFixed(2)}px) scale(${sc.toFixed(4)})${ed.mirror ? " scaleX(-1)" : ""}`;
     const L = ed.look;
-    el.video.style.filter = `saturate(${clamp(+L.saturation || 0, 0, 3)}) contrast(${(1 + clamp(+L.sharpen || 0, 0, 1) * 0.12).toFixed(3)}) brightness(${(1 + fs.glow * 0.15).toFixed(3)})`;
-    const g = clamp((+L.glow || 0) * 0.35 + fs.glow * 0.75, 0, 1);
+    el.video.style.filter = `saturate(${clamp(+L.saturation || 0, 0, 3)}) contrast(${(1 + clamp((+L.sharpen || 0) / 1.6, 0, 1) * 0.12).toFixed(3)}) brightness(${(1 + fs.glow * 0.15).toFixed(3)})`;
+    const g = clamp((+L.bloom || +L.glow || 0) * 0.6 + fs.glow * 0.75, 0, 1);
     el.glow.style.opacity = g.toFixed(3);
     if (g > 0.01) drawGlow();
     el.flash.style.opacity = fs.flash.toFixed(3);
     el.vig.style.opacity = clamp(+L.vignette || 0, 0, 1);
-    el.grain.style.opacity = (clamp(+L.grain || 0, 0, 1) * 0.35).toFixed(3);
+    el.grain.style.opacity = (clamp((+L.grain || 0) / 12, 0, 1) * 0.35).toFixed(3);
     try { el.video.volume = clamp(+ed.orig_volume, 0, 1); } catch (_) { /* ignore */ }
     renderSubs(t);
   }
@@ -1455,8 +1455,8 @@
         ${rng("Приближение", "edit.zoom_base", 1, 1.15, 0.005, "x")}${rng("Скорость", "edit.speed", 1, 1.08, 0.005, "x")}
         <p class="ke-note">Длина ролика с учётом скорости: <output data-out="calc.outlen" data-fmt="time"></output></p></section>
       <section class="ke-sec"><h3>Цвет</h3>
-        ${rng("Насыщенность", "edit.look.saturation", 0, 2, 0.01, "raw")}${rng("Резкость", "edit.look.sharpen", 0, 1, 0.01, "pct")}
-        ${rng("Зерно", "edit.look.grain", 0, 1, 0.01, "pct")}${rng("Свечение", "edit.look.glow", 0, 1, 0.01, "pct")}
+        ${rng("Насыщенность", "edit.look.saturation", 0, 2, 0.01, "raw")}${rng("Резкость", "edit.look.sharpen", 0, 1.6, 0.05, "raw")}
+        ${rng("Зерно", "edit.look.grain", 0, 12, 1, "raw")}${rng("Свечение", "edit.look.bloom", 0, 0.8, 0.01, "pct")}
         ${rng("Виньетка", "edit.look.vignette", 0, 1, 0.01, "pct")}
         <p class="ke-note">Превью цвета приблизительное, точный вид будет после сохранения.</p></section>`;
   }
@@ -1660,7 +1660,7 @@
     const keep = E.keepManual, n = countManual(E.edit);
     pause();
     setBusy(true, "Пересобираю монтаж", `Пресет «${p.name}»`);
-    const r = await call("edit_preset", E.file, id, keep);
+    const r = await call("edit_preset", E.file, id, keep, keep ? E.edit : null);
     setBusy(false);
     if (!E.open) return;
     if (!r || r.error || !r.edit) { toast((r && r.error) || "Пресет не применился"); return; }
