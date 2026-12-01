@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Редактор монтажа — дев</title>
+<link rel="stylesheet" href="../vendor/tabler-icons.min.css">
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="../studio.css">
+<link rel="stylesheet" href="../editor.css">
+</head>
+<body>
+<!-- Стенд редактора без остального приложения. Открывать через http-сервер из ui/:
+     python3 -m http.server 8765  →  http://localhost:8765/dev/editor.html -->
+<script>window.KLIPPER_EDITOR_MOCK = true;</script>
+<script src="../editor.js"></script>
+</body>
+</html>

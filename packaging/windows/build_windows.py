@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 DIST = SRC / "dist"
 OUT = DIST / "Клиппер-Windows"
 
-SKIP_DIRS = {".venv", "__pycache__", "tests", "packaging", "dist", ".pytest_cache"}
+SKIP_DIRS = {".venv", "__pycache__", "tests", "packaging", "dist", ".pytest_cache", "dev", "docs", ".claude"}
 SKIP_FILES = {"run.command", "requirements.txt", "pyproject.toml", "README.md",
               "klipper/integrations/gori.py", "klipper/engine/ocr.py", ".DS_Store"}
 

@@ -12,7 +12,7 @@ mkdir -p "$APPDIR/Contents/MacOS" "$APPDIR/Contents/Resources/app"
 
 # код программы (без окружения, кэшей и тестов)
 rsync -a --exclude .venv --exclude __pycache__ --exclude '*.egg-info' --exclude tests --exclude packaging \
-  --exclude dist --exclude .pytest_cache "$SRC/" "$APPDIR/Contents/Resources/app/"
+  --exclude dist --exclude .pytest_cache --exclude ui/dev --exclude .claude "$SRC/" "$APPDIR/Contents/Resources/app/"
 
 cp "$SRC/packaging/mac/launcher.sh" "$APPDIR/Contents/MacOS/Klipper"
 chmod +x "$APPDIR/Contents/MacOS/Klipper"
