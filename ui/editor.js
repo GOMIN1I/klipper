@@ -1626,8 +1626,9 @@
     const tr = E.edit.music.track != null ? E.tracks[E.edit.music.track] : null, url = (tr && tr.url) || "";
     if (a.dataset.url !== url) {
       a.dataset.url = url; a.pause();
-      if (url) { a.src = url; a.load(); loadPeaks(tr); } else a.removeAttribute("src");
+      if (url) { a.src = url; a.load(); } else a.removeAttribute("src");
     }
+    if (tr) loadPeaks(tr);
     const sp = E.edit.speed || 1;
     try { a.playbackRate = sp; E.el.video.playbackRate = sp; } catch (_) { /* ignore */ }
   }

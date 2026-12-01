@@ -263,6 +263,13 @@ def _gori_loop():
 def start_background():
     runner()
     threading.Thread(target=_watch_loop, daemon=True, name="watch").start()
+    def _music_boot():
+        try:
+            from . import music
+            music.ensure_default_library()      # стартовая библиотека, если папка с треками есть на этом компьютере
+        except Exception:  # noqa: BLE001
+            log.exception("music library")
+    threading.Thread(target=_music_boot, daemon=True, name="music").start()
     try:
         from . import publish
         publish.start_scheduler()
