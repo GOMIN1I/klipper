@@ -1,0 +1,12 @@
+pywebview>=6.0
+yt-dlp>=2026.11.23
+numpy>=2.0
+pillow>=11.0
+opencv-python-headless>=4.10
+faster-whisper>=1.2
+requests>=2.32
+anthropic>=2.0
+send2trash>=1.8
+keyring>=25.0
+pystray>=0.19
+mcp>=2.3

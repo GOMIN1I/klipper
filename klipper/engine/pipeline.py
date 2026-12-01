@@ -1,0 +1,481 @@
+"""Нарезка целиком: источник → анализ → моменты → рендер клипов → метаданные → история (+ GORI).
+Плюс вспомогательное для UI: тест-рендер, кадр превью, кадр для вебки/рекламы."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import hashlib
+import logging
+import random
+import shutil
+from pathlib import Path
+
+from PIL import Image
+
+from .. import paths, server, settings as st
+from ..store import get as store
+from . import analysis, layout, media, meta as metamod, render, scoring, sources, text, transcribe
+
+log = logging.getLogger("klipper.pipeline")
+
+EDIT_PAD = 60
+
+
+def _user_error(msg: str):
+    from ..jobs import UserError
+    return UserError(msg)
+
+
+def tab_settings(job: dict) -> dict:
+    s = store().settings()
+    mode = job["mode"]
+    if mode == "twitch":
+        ch = sources.channel_name(job["source"]) or ""
+        m = __import__("re").search(r"(?:twitch\.tv|kick\.com)/([A-Za-z0-9_]+)", job["source"])
+        if m and m.group(1).lower() not in ("videos",):
+            ch = m.group(1)
+        from .. import presets
+        pid = (s.get("channel_presets") or {}).get(ch.lower()) if ch else None
+        if pid:
+            s = {**s, **(presets.look_of(pid) or {})}
+    s = {**s, **(job.get("overrides") or {})}
+    v = st.tab_view(s, "video" if mode in ("video", "film") else "twitch")
+    if mode in ("video", "film"):
+        v["min_gap_seconds"] = max(15, v.get("v_min_length", 20))
+    return v
+
+
+def _fmt_name(tpl: str, src: str, n: int, score: float) -> str:
+    name = (tpl or "{источник}_{дата}_{n}_{score}").replace("{источник}", sources.slug(src)[:40]) \
+        .replace("{дата}", dt.datetime.now().strftime("%Y%m%d")).replace("{n}", f"{n:02d}") \
+        .replace("{score}", f"{score:.0f}")
+    return sources.slug(name) or f"clip_{n:02d}"
+
+
+def dhash(src: Path, a: float, b: float) -> str:
+    out = []
+    for i in range(5):
+        t = a + (b - a) * (i + 0.5) / 5
+        f = media.frame_at(src, t, width=64)
+        if f is None:
+            continue
+        import cv2
+        g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (9, 8))
+        bits = (g[:, 1:] > g[:, :-1]).flatten()
+        out.append("%016x" % int("".join("1" if x else "0" for x in bits), 2))
+    return "".join(out)
+
+
+def is_dup(h: str, known: list[str]) -> bool:
+    if not h:
+        return False
+    parts = [h[i:i + 16] for i in range(0, len(h), 16)]
+    for k in known:
+        kp = [k[i:i + 16] for i in range(0, len(k), 16)]
+        if len(kp) != len(parts) or not parts:
+            continue
+        dist = sum(bin(int(x, 16) ^ int(y, 16)).count("1") for x, y in zip(parts, kp)) / len(parts)
+        if dist <= 5:
+            return True
+    return False
+
+
+# --- сборка одного клипа ---------------------------------------------------------------------------
+def clip_geometry(src: Path, s: dict, mode: str, a: float, b: float, rnd: random.Random, cam_override=None,
+                  look: dict | None = None):
+    w, h, _ = media.probe_video(src)
+    aspect = (w / h) if w and h else 16 / 9
+    fx = layout.random_fx(s, rnd)
+    look = look or {}
+    info: dict = {"aspect": aspect, "fx": fx}
+    if mode == "twitch":
+        s2 = dict(s)
+        if cam_override:
+            s2.update({k: v for k, v in cam_override.items() if k != "box"})
+            if cam_override.get("box"):
+                s2["facecam"] = cam_override["box"]
+        elif s.get("frame") == "cam" and s.get("facecam_auto"):
+            from . import facecam
+            frames = [f for f in (media.frame_at(src, a + (b - a) * k / 6, 640) for k in range(1, 6)) if f is not None]
+            found = facecam.find_cam(frames)
+            if found:
+                s2["facecam"] = found
+        g = layout.stream_geo(s2, aspect, fx)
+        areas = list((s.get("blur_areas") or {}).get("*") or [])
+        layout.add_hide(g, areas)
+        info.update(geo=g, cam=g.get("cam"), facecam=s2.get("facecam"), layout="facecam" if s2.get("frame") == "cam" else s2.get("frame"),
+                    style={"cam": {k: s2.get(k) for k in ("cam_pos", "cam_height", "cam_width", "cam_bands")}})
+        info["style"]["cam"]["cam_height"] = (s2.get("cam_height") or 0) / 100
+        info["style"]["cam"]["cam_width"] = (s2.get("cam_width") or 100) / 100
+    else:
+        img = media.media_size(s.get("v_bottom_image", "")) if s.get("v_bottom_image") else (0, 0)
+        s2 = {**s, **{("v_" + k if not k.startswith("v_") else k): v for k, v in look.items()}}
+        lay = layout.video_layout(s2, aspect, img)
+        g = layout.video_geo(s2, aspect, lay, fx)
+        layout.add_hide(g, list((s.get("blur_areas") or {}).get("*") or []))
+        info.update(geo=g, lay=lay, layout="video", split=lay.get("split"))
+    return info
+
+
+def make_text_layer(s: dict, mode: str, info: dict, top_text: str, bottom_text: str, look: dict) -> tuple[Image.Image | None, int | None]:
+    base = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    used = False
+    sub_y = None
+    if mode == "twitch":
+        cam = info.get("cam")
+        cap = None
+        if s.get("top_mode") != "off" and top_text:
+            ch = text.measure_caption(top_text, s.get("title_font", "montserrat"), s.get("top_size", 84))
+            cy = layout.clamp_y(layout.caption_base(s, cam, ch), look.get("top_shift", s.get("top_shift", 0)),
+                                s.get("top_size", 84))
+            text.draw_block(base, top_text, s.get("title_font", "montserrat"), int(s.get("top_size", 84)), cy,
+                            stroke=s.get("caption_color", "#E0242B"), stroke_k=0.13)
+            cap = (cy, ch)
+            used = True
+        if s.get("subtitles"):
+            sub_y = layout.clamp_y(layout.subtitle_base(s, cam, cap), look.get("sub_shift", s.get("sub_shift", 0)),
+                                   s.get("sub_size", 78))
+    else:
+        lay = info["lay"]
+        color = s.get("caption_color", "#E0242B")
+        font = s.get("title_font", "montserrat")
+        if lay.get("top_y") is not None and top_text:
+            text.draw_block(base, top_text, font, int(s.get("v_top_size", 84)), lay["top_y"], stroke=color, stroke_k=0.13)
+            used = True
+        if lay.get("bottom_y") is not None and bottom_text:
+            text.draw_block(base, bottom_text, font, int(s.get("v_bottom_size", 64)), lay["bottom_y"], stroke=color,
+                            stroke_k=0.13)
+            used = True
+        if s.get("v_subtitles", s.get("subtitles")):
+            sub_y = layout.clamp_y(lay["sub_base"], look.get("sub_shift", s.get("sub_shift", 0)), s.get("sub_size", 78))
+    return (base if used else None), sub_y
+
+
+def render_clip(meta: dict, tr: dict | None, m: dict, s: dict, mode: str, out: Path, seed: int, ctx=None,
+                frac=(0.0, 1.0), top_text: str = "", bottom_text: str = "", look: dict | None = None,
+                cam_override=None, words_override=None, label: str = "Собираю клип") -> dict:
+    src = Path(meta["path"])
+    a, b = m["start"], m["end"]
+    dur = b - a
+    rnd = random.Random(seed)
+    look = look or {}
+    info = clip_geometry(src, s, mode, a, b, rnd, cam_override, look)
+    words = words_override if words_override is not None else (transcribe.words_in(tr, a, b) if tr else [])
+    rel = [[max(0.0, w[0] - a), max(0.0, w[1] - a), w[2]] for w in words]
+    base, sub_y = make_text_layer(s, mode, info, top_text, bottom_text, look)
+    work = paths.TEMP / f"r_{out.stem}_{seed}"
+    shutil.rmtree(work, ignore_errors=True)
+    track = text.build_track(work, dur, base, rel if sub_y is not None else None, s, sub_y)
+    filler = None
+    g = info["geo"]
+    if g.get("filler"):
+        from . import anims
+        fw, fh = int(g["filler"][2]), int(g["filler"][3])
+        filler = anims.make(s.get("anim", "random"), s, fw, fh, dur, seed)
+    picture = None
+    if mode == "twitch" and s.get("image") and Path(s["image"]).exists():
+        iw, ih = media.media_size(s["image"])
+        lk = {**s, **{k: v for k, v in look.items() if k.startswith("image_")}}
+        box = layout.picture_box(lk, iw, ih)
+        if box:
+            picture = (s["image"], box)
+    elif mode != "twitch" and info.get("lay", {}).get("picture") and s.get("v_bottom_image"):
+        picture = (s["v_bottom_image"], info["lay"]["picture"])
+    particles = None
+    if info["fx"].get("particles"):
+        from . import anims
+        particles = anims.particles(info["fx"]["particles"])
+    render.render(src, a, dur, g, out, ctx, frac, label, track=track, filler=filler, picture=picture, particles=particles,
+                  bitrate=s.get("bitrate", "high"))
+    shutil.rmtree(work, ignore_errors=True)
+    return {**info, "words": words}
+
+
+def export_variant(meta: dict, tr, m: dict, s: dict, out: Path, size: tuple[int, int]) -> Path:
+    src = Path(meta["path"])
+    w, h, _ = media.probe_video(src)
+    g = layout.plain_geo((w / h) if w and h else 16 / 9, *size)
+    words = transcribe.words_in(tr, m["start"], m["end"]) if tr else []
+    rel = [[max(0.0, x[0] - m["start"]), max(0.0, x[1] - m["start"]), x[2]] for x in words]
+    work = paths.TEMP / f"v_{out.stem}"
+    shutil.rmtree(work, ignore_errors=True)
+    scale = size[0] / 1080 * (0.8 if size[0] > size[1] else 0.9)
+    track = text.build_track(work, m["end"] - m["start"], None, rel if s.get("subtitles") else None, s,
+                             int(size[1] * 0.82), size=size, scale=scale)
+    render.render(src, m["start"], m["end"] - m["start"], g, out, track=track, size=size, bitrate=s.get("bitrate", "high"))
+    shutil.rmtree(work, ignore_errors=True)
+    return out
+
+
+# --- нарезка ---------------------------------------------------------------------------------------
+def run(job: dict, ctx) -> dict:
+    mode = job["mode"]
+    kind = job.get("kind") or sources.classify(job["source"])
+    film = (job.get("overrides") or {}).get("film", store().settings().get("film"))
+    if kind["kind"] == "folder" or mode == "film" or (mode == "video" and film):
+        from . import film
+        return film.run(job, ctx)
+    s = tab_settings(job)
+    span = job.get("span")
+    meta = analysis.resolve(job["source"], s, ctx, span if kind["kind"] != "file" else None)
+    an = analysis.analyze(meta, s, ctx)
+    dur = meta["duration"]
+    local_span = None
+    if span and kind["kind"] == "file":
+        local_span = (float(span[0] or 0), float(span[1] or dur))
+    ctx.progress("Ищу лучшие моменты", 0.72)
+    used = store().used(job["key"]) if s.get("no_repeat") else []
+    tab = "twitch" if mode == "twitch" else "video"
+    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, tab)
+    all_used = False
+    rated = False
+    if mode == "video" and s.get("v_cut") == "parts":
+        a0, b0 = local_span or (0.0, dur)
+        chunks = scoring.split_parts(a0, b0, s, an["quiet"], an["tr"])
+        moments = []
+        for i, (a, b) in enumerate(chunks, 1):
+            r = scoring.rate_part(a, b, an["sig"], total, an["tr"]) if s.get("v_rate_parts", True) else {}
+            moments.append({"start": a, "end": b, "peak": a, "score": float(r.get("rating", 0)), "part": i,
+                            "why": r.get("why", f"часть {i}"), **r,
+                            "text": transcribe.text_in(an["tr"], a, b) if an["tr"] else ""})
+        rated = s.get("v_rate_parts", True)
+    else:
+        if mode == "video":
+            s = {**s, "clips": s.get("v_clips", s.get("clips")), "length": s.get("v_length", s.get("length")),
+                 "min_length": s.get("v_min_length", s.get("min_length"))}
+        moments, all_used = scoring.pick_moments(total, parts, dur, s, an["tr"], an["quiet"], used, local_span, tab)
+    if not moments:
+        return {"folder": None, "all_used": all_used}
+    folder = Path(s["output_dir"]) / f"{sources.slug(meta['title'])[:50]}_{dt.datetime.now():%Y-%m-%d_%H%M}"
+    folder.mkdir(parents=True, exist_ok=True)
+    if job.get("replace") and not s.get("no_repeat"):
+        _trash_old(job["key"], mode)
+    store().add_cut(mode, str(folder), meta["title"][:80], job["source"], job["key"])
+    produce(meta, an, moments, s, mode, folder, job, ctx, rated=rated)
+    return {"folder": str(folder), "all_used": all_used}
+
+
+def _trash_old(key: str, mode: str):
+    from ..osutil import trash
+    for cut in store().cuts_of_source(key):
+        if cut["mode"] != mode:
+            continue
+        for c in cut["clips"]:
+            for f in [c.get("file")] + list((c.get("exports") or {}).values()):
+                if f and Path(f).exists():
+                    trash(f)
+        store().delete_cut(cut["folder"])
+    store().drop_hashes(key)
+
+
+def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, extra_meta: dict | None = None):
+    clips: list[dict] = []
+    before = (store().cut(str(folder)) or {}).get("clips") or []
+    n = len(moments)
+    known = store().hashes()
+    for i, m in enumerate(moments, 1):
+        ctx.check()
+        f0 = 0.75 + 0.24 * (i - 1) / n
+        f1 = 0.75 + 0.24 * i / n
+        h = dhash(Path(meta["path"]), m["start"], m["end"])
+        if is_dup(h, known):
+            log.info("dup skipped %s", m)
+            continue
+        words = transcribe.words_in(an["tr"], m["start"], m["end"]) if an["tr"] else []
+        link, site = sources.moment_link(meta, m["start"] + meta.get("offset", 0))
+        pm = metamod.make(m, words, meta["title"], site or meta.get("site", ""), link or meta.get("webpage_url", ""), s)
+        pm["lang"] = (an["tr"] or {}).get("lang") or s.get("language", "ru")
+        top = ""
+        if s.get("top_mode") == "fixed":
+            top = s.get("top_text", "")
+        elif s.get("top_mode") == "auto":
+            top = pm["top_text"]
+        bottom = s.get("v_bottom_text", "") if mode != "twitch" else ""
+        name = _fmt_name(s.get("name_template", ""), meta["title"], i, m.get("score", 0))
+        out = folder / f"{name}.mp4"
+        k = 2
+        while out.exists():
+            out = folder / f"{name}_{k}.mp4"
+            k += 1
+        seed = random.randrange(1 << 30)
+        info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),
+                           top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}")
+        exports = {}
+        if s.get("export_square"):
+            exports["1:1"] = str(export_variant(meta, an["tr"], m, s, out.with_name(out.stem + "_1x1.mp4"), (1080, 1080)))
+        if s.get("export_wide"):
+            exports["16:9"] = str(export_variant(meta, an["tr"], m, s, out.with_name(out.stem + "_16x9.mp4"), (1920, 1080)))
+        th = out.with_suffix(".jpg")
+        thumb_dir = paths.CACHE / "thumbs"
+        thumb_dir.mkdir(exist_ok=True)
+        th = thumb_dir / (hashlib.md5(str(out).encode()).hexdigest()[:16] + ".jpg")
+        render.thumb(out, min(m["end"] - m["start"] - 0.2, max(0.5, m.get("peak", m["start"]) - m["start"])), th)
+        c = {"file": str(out), "start": m["start"], "end": m["end"], "t": m["start"], "length": int(round(m["end"] - m["start"])),
+             "score": m.get("score", 0), "why": m.get("why", "момент"), "text": m.get("text", "")[:600],
+             "thumb": str(th), "link": link, "site": site, "editable": True, "top_text": top, "bottom_text": bottom,
+             "look": {}, "frame": {"layout": info.get("layout"), "split": bool(info.get("split"))},
+             "facecam": info.get("facecam"), "style": info.get("style") or {}, "src": meta["path"],
+             "src_title": meta["title"], "src_url": meta.get("webpage_url", ""), "mode": mode, "peak": m.get("peak"),
+             "meta": pm, "words": words, "seed": seed, "exports": exports, "gori": None,
+             "rights_gori": (extra_meta or {}).get("rights_gori") or _rights(meta, mode, s),
+             "series": (extra_meta or {}).get("series") or _series(meta, mode)}
+        if extra_meta:
+            c.update({k: v for k, v in extra_meta.items() if k not in ("rights_gori", "series")})
+        if rated:
+            c.update({k: m[k] for k in ("rating", "grade", "verdict", "part") if k in m})
+            c["why"] = m.get("why", "")
+        store().add_hash(job["key"], str(out), h)
+        known.append(h)
+        store().add_used(job["key"], m["start"], m["end"])
+        clips.append(c)
+        store().set_clips(str(folder), before + clips)
+        ctx.clip(c)
+        if s.get("gori_on") and gori_available():
+            try:
+                from ..integrations import gori
+                gori.enqueue(c)
+            except Exception:  # noqa: BLE001
+                log.exception("gori enqueue")
+    if rated and ctx.emit_events:
+        from ..api import clip_for_ui
+        from .. import events
+        events.emit("rated", mode=ctx.mode, clips=[clip_for_ui(c) for c in clips])
+    return clips
+
+
+def gori_available() -> bool:
+    try:
+        from ..integrations import gori  # noqa: F401  (в Windows-сборке модуля нет)
+        return True
+    except ImportError:
+        return False
+
+
+def _rights(meta: dict, mode: str, s: dict) -> str:
+    own = (s.get("channel") or "").lower()
+    if mode == "twitch" and own and own in (meta.get("webpage_url") or "").lower() + (meta.get("uploader") or "").lower():
+        return "Свой геймплей"
+    return "Не проверено — не публиковать"
+
+
+def _series(meta: dict, mode: str) -> str:
+    if mode == "twitch":
+        site = "Kick" if "kick" in (meta.get("webpage_url") or "") else "Twitch"
+        return f"{site} · {meta.get('uploader') or ''}".strip(" ·")
+    site = meta.get("extractor") or meta.get("site") or "файл"
+    return f"{site.capitalize()} · {meta.get('uploader') or meta['title'][:30]}".strip(" ·")
+
+
+# --- вспомогательное для UI ------------------------------------------------------------------------
+def _local_for_preview(source: str, s: dict, length: float = 40) -> dict | None:
+    c = sources.classify(source)
+    if c["kind"] == "file" and c.get("exists"):
+        p = Path(source).expanduser()
+        return {"path": str(p), "title": p.stem, "duration": media.duration(p), "webpage_url": ""}
+    if c["kind"] in ("video", "stream"):
+        start = 600.0 if c["kind"] == "stream" else 0.0
+        try:
+            return sources.download(source, s, None, section=(start, start + length), max_height=720)
+        except Exception:  # noqa: BLE001
+            try:
+                return sources.download(source, s, None, section=(0, length), max_height=720)
+            except Exception:  # noqa: BLE001
+                return None
+    return None
+
+
+def _sample_video() -> Path:
+    p = paths.CACHE / "sample_stream.mp4"
+    if not p.exists():
+        media.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=12", "-f", "lavfi", "-i",
+                     "sine=f=330:d=12", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                     "-c:a", "aac", "-shortest", str(p))
+    return p
+
+
+def test_render(mode: str, source: str = "") -> dict:
+    s = st.tab_view(store().settings(), mode)
+    meta = _local_for_preview(source, s) if source else None
+    if not meta:
+        p = _sample_video()
+        meta = {"path": str(p), "title": "test", "duration": 12.0}
+    src = Path(meta["path"])
+    d = meta["duration"] or media.duration(src)
+    a = max(0.0, min(d - 8, d * 0.3))
+    words = [[a + 0.3 + i * 0.45, a + 0.7 + i * 0.45, w] for i, w in
+             enumerate("вот это поворот смотри что сейчас будет ого жесть".split())]
+    tr = None
+    out = paths.TEMP / f"test_{random.randrange(1 << 20)}.mp4"
+    m = {"start": a, "end": min(d, a + 8), "peak": a + 4}
+    top = s.get("top_text") if s.get("top_mode") == "fixed" else "надпись из клипа"
+    tab = "twitch" if mode == "twitch" else "video"
+    render_clip(meta, tr, m, s, tab, out, random.randrange(1 << 30), top_text=top if s.get("top_mode") != "off" else "",
+                bottom_text=s.get("v_bottom_text", "") if tab == "video" else "", words_override=words)
+    return {"file": str(out), "url": server.media_url(out)}
+
+
+def _png_data(path: Path) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+
+
+def preview_frame(source: str) -> dict:
+    s = st.tab_view(store().settings(), "video")
+    meta = _local_for_preview(source, s)
+    if not meta:
+        return {"error": "не получилось открыть видео"}
+    src = Path(meta["path"])
+    d = meta["duration"] or media.duration(src)
+    t = d * 0.35
+    out = paths.TEMP / "preview.mp4"
+    words = [[t + 0.0, t + 0.6, "вот"], [t + 0.0, t + 0.6, "это"], [t, t + 2, "поворот"]]
+    top = s.get("top_text") if s.get("top_mode") == "fixed" else "надпись из клипа"
+    render_clip(meta, None, {"start": t, "end": t + 0.5, "peak": t}, s, "video", out, 7,
+                top_text=top if s.get("top_mode") != "off" else "", bottom_text=s.get("v_bottom_text", ""),
+                words_override=words)
+    jpg = paths.TEMP / "preview.jpg"
+    media.ffmpeg("-i", str(out), "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "3", str(jpg))
+    return {"img": _png_data(jpg)}
+
+
+def facecam_frame(source: str, find: bool = True) -> dict:
+    s = store().settings()
+    meta = _local_for_preview(source, s, 60) if source else None
+    if not meta:
+        if not source:
+            return {"error": "Вставь на главном экране ссылку на запись стрима или выбери файл"}
+        return {"error": "Не получилось загрузить кусок стрима"}
+    src = Path(meta["path"])
+    d = meta["duration"] or media.duration(src)
+    t = d * 0.4
+    f = media.frame_at(src, t, 1280)
+    if f is None:
+        return {"error": "Не получилось достать кадр"}
+    import cv2
+    jpg = paths.CACHE / "stream_frame.jpg"
+    cv2.imwrite(str(jpg), f, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    live = paths.CACHE / "live.mp4"
+    try:
+        media.ffmpeg("-ss", f"{max(0, t - 5):.2f}", "-t", "12", "-i", str(src), "-vf", "scale=960:-2", *render.encoder_args("2M"),
+                     "-an", str(live))
+    except Exception:  # noqa: BLE001
+        pass
+    auto = None
+    if find:
+        from . import facecam
+        frames = [x for x in (media.frame_at(src, d * k / 8, 640) for k in range(2, 7)) if x is not None]
+        auto = facecam.find_cam(frames)
+    return {"img": _png_data(jpg), "auto": auto, "facecam": s["facecam"], "facecam_set": s.get("facecam_set")}
+
+
+def blur_frame(key: str, find: bool) -> dict:
+    jpg = paths.CACHE / "stream_frame.jpg"
+    if not jpg.exists():
+        return {"error": "Сначала покажи кадр со стрима: «Кадр» → «Показать кадр со стрима»"}
+    res = {"img": _png_data(jpg)}
+    if find:
+        from .. import IS_MAC
+        if not IS_MAC:
+            return {"error": "Автопоиск надписей работает только на Mac. Выдели рекламу мышкой."}
+        from . import ocr
+        res["areas"] = ocr.find_ads(jpg)
+    return res

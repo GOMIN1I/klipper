@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Клиппер</title>
+<link rel="stylesheet" href="vendor/tabler-icons.min.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="mac.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><img src="logo.svg" alt=""><span>Клиппер</span></div>
+    <div class="modes seg seg-sm" id="modeSeg">
+    <button data-mode="twitch"><i class="ti ti-broadcast"></i>Стрим: Twitch, Kick</button>
+    <button data-mode="video" data-film="0"><i class="ti ti-movie"></i>Видео: VK, YouTube<span class="beta" title="Ссылки на YouTube работают в тестовом режиме. VK Видео и файлы с компьютера работают полностью.">бета</span></button>
+    <button data-mode="video" data-film="1" id="filmBtn"><i class="ti ti-movie"></i>Кино: фильмы, сериалы</button>
+    </div>
+    <div class="top-right">
+      <div class="watch only-twitch">
+        <i class="ti ti-brand-twitch muted"></i>
+        <span class="lbl">Автонарезка<span id="nickWrap" class="hidden"> · <b id="nick"></b></span></span>
+        <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i>
+          <span class="tipbox">Когда ты закончишь стрим, программа через 5 минут сама нарежет клипы и покажет уведомление. Ссылку вставлять не нужно. Для этого она раз в минуту проверяет, идёт ли стрим на твоём канале, как обычный зритель. Программа должна быть открыта, свернуть можно.</span>
+        </span>
+        <button class="switch" id="watchSw" role="switch" aria-label="Автонарезка после стрима"></button>
+      </div>
+      <button class="icon-btn" id="helpBtn" aria-label="Сообщить о проблеме" title="Сообщить о проблеме"><i class="ti ti-lifebuoy"></i></button>
+      <button class="icon-btn" id="gear" aria-label="Все настройки" title="Все настройки"><i class="ti ti-settings"></i></button>
+    </div>
+  </header>
+  <div class="upd hidden" id="updBar" role="status">
+    <i class="ti ti-download upd-icon" id="updIcon"></i>
+    <div class="upd-body">
+      <div class="upd-title" id="updTitle"></div>
+      <div class="lbl" id="updSub"></div>
+      <div class="bar hidden" id="updBarWrap"><div id="updProg"></div></div>
+    </div>
+    <button class="small" id="updNotes">Что нового</button>
+    <button class="small primary hidden" id="updGo"></button>
+    <button class="icon-btn" id="updHide" aria-label="Скрыть" title="Скрыть"><i class="ti ti-x"></i></button>
+  </div>
+
+  <section id="onboard" class="card onboard only-twitch hidden">
+    <div class="onboard-title">Укажи свой канал на Twitch</div>
+    <div class="lbl">Нужно один раз: программа запомнит его и сможет сама нарезать клипы после стрима.</div>
+    <div class="row">
+      <input id="obChannel" type="text" placeholder="twitch.tv/nickname">
+      <button class="primary" id="obSave">Сохранить</button>
+    </div>
+    <div class="err" id="obErr"></div>
+  </section>
+
+  <div class="pult">
+    <aside class="quick" id="quick" aria-label="Главные настройки">
+      <div class="q-sec only-twitch">
+        <div class="q-title"><i class="ti ti-stack-2"></i>Пресет</div>
+        <select id="qPreset" aria-label="Пресет"></select>
+      </div>
+      <div class="q-sec only-twitch">
+        <div class="q-title"><i class="ti ti-device-mobile"></i>Кадр</div>
+        <div class="seg seg-sm q-seg q-grid">
+          <button data-proxy='#frameSeg [data-fill="game"]'>С вебкой</button>
+          <button data-proxy='#frameSeg [data-fill="anim"]'>Вебка + анимация</button>
+          <button data-proxy='#frameSeg [data-frame="fill"]'>Без вебки</button>
+          <button data-proxy='#frameSeg [data-frame="blur"]'>Весь кадр</button>
+        </div>
+        <button class="q-anim hidden" id="qAnim" data-open="look" title="Выбрать анимацию"><img id="qAnimImg" alt=""><span><small>Анимация</small><b id="qAnimName"></b></span><i class="ti ti-chevron-right"></i></button>
+      </div>
+      <div class="q-sec only-video">
+        <div class="q-title"><i class="ti ti-device-mobile"></i>Кадр</div>
+        <div class="seg seg-sm q-seg">
+          <button data-proxy='#vSplit [data-split="0"]'>Видео по центру</button>
+          <button data-proxy='#vSplit [data-split="1"]'>Видео + анимация</button>
+        </div>
+        <button class="q-anim hidden" id="qAnimV" data-open="look" title="Выбрать анимацию"><img alt=""><span><small>Анимация</small><b></b></span><i class="ti ti-chevron-right"></i></button>
+      </div>
+      <div class="q-sec only-video">
+        <div class="q-title"><i class="ti ti-scissors"></i>Как резать</div>
+        <div class="seg seg-sm q-seg">
+          <button data-proxy='#vCutMode [data-cut="best"]'>Лучшие моменты</button>
+          <button data-proxy='#vCutMode [data-cut="parts"]'>По частям</button>
+        </div>
+      </div>
+      <div class="q-sec">
+        <div class="q-title"><i class="ti ti-movie"></i>Клипы<button class="q-link" data-open="find">все ›</button></div>
+        <label class="q-opt only-twitch"><span>Клипов</span><input type="number" min="1" max="30" data-num="clips"></label>
+        <div class="q-opt only-twitch"><span>Длина, сек</span><span class="range2"><input type="number" min="5" max="180" data-num="min_length">–<input type="number" min="10" max="180" data-num="length"></span></div>
+        <label class="q-opt only-video cut-best"><span>Клипов</span><input type="number" min="1" max="30" data-num="v_clips"></label>
+        <div class="q-opt only-video cut-best"><span>Длина, сек</span><span class="range2"><input type="number" min="5" max="180" data-num="v_min_length">–<input type="number" min="10" max="180" data-num="v_length"></span></div>
+        <div class="q-opt only-video cut-parts"><span>Делить</span>
+          <span class="seg seg-sm"><button data-proxy='#vPartBy [data-by="length"]'>по длине</button><button data-proxy='#vPartBy [data-by="count"]'>по числу</button></span></div>
+        <label class="q-opt only-video cut-parts" data-mirror=".opt.part-length"><span>Длина части, сек</span><input type="number" min="10" max="180" data-num="v_part_length"></label>
+        <label class="q-opt only-video cut-parts" data-mirror=".opt.part-count"><span>Частей</span><input type="number" min="1" max="200" data-num="v_parts"></label>
+        <div class="q-opt only-video cut-parts" title="Каждая часть получит оценку от 1 до 10, лучшие окажутся сверху"><span>Оценивать части</span><button class="switch" data-flag="v_rate_parts" role="switch" aria-label="Оценивать части"></button></div>
+        <div class="q-opt only-twitch" title="Моменты с рулеткой, слотами и ставками выкидываются: TikTok их не пропускает"><span>Без казино</span><button class="switch" data-flag="skip_casino" role="switch" aria-label="Без казино"></button></div>
+        <div class="q-opt" data-mirror="#noRepeatOpt" title="Нарезать то же ещё раз — возьмутся следующие по яркости моменты"><span>Не повторять моменты</span><button class="switch" data-flag="no_repeat" role="switch" aria-label="Не повторять моменты"></button></div>
+      </div>
+      <div class="q-sec" data-mirror="#findSec">
+        <div class="q-title"><i class="ti ti-target"></i>Что искать<button class="q-link" data-open="find">все ›</button></div>
+        <div class="q-sliders">
+          <label class="sl"><span>Выстрелы</span><input type="range" min="0" max="10" step="1" data-slider="gun"><b></b></label>
+          <label class="sl"><span>Смех</span><input type="range" min="0" max="10" step="1" data-slider="laugh"><b></b></label>
+          <label class="sl only-twitch"><span title="Чат пишет больше обычного. Только для Twitch">Чат</span><input type="range" min="0" max="10" step="1" data-slider="chat"><b></b></label>
+          <label class="sl"><span>Крики</span><input type="range" min="0" max="10" step="1" data-slider="scream"><b></b></label>
+          <label class="sl"><span>Удары</span><input type="range" min="0" max="10" step="1" data-slider="impact"><b></b></label>
+          <label class="sl"><span>Громкость</span><input type="range" min="0" max="10" step="1" data-slider="shout"><b></b></label>
+          <label class="sl"><span title="«Ого», «вау», «жесть», мат">Восклицания</span><input type="range" min="0" max="10" step="1" data-slider="react"><b></b></label>
+        </div>
+      </div>
+      <div class="q-sec">
+        <div class="q-title"><i class="ti ti-palette"></i>Оформление<button class="q-link" data-open="look">всё ›</button></div>
+        <div class="q-opt only-twitch"><span>Субтитры</span><button class="switch" data-flag="subtitles" role="switch" aria-label="Субтитры"></button></div>
+        <div class="q-opt only-video"><span>Субтитры</span><button class="switch" data-flag="v_subtitles" role="switch" aria-label="Субтитры"></button></div>
+        <div class="q-opt" title="Мат в субтитрах и надписях закрывается точками"><span>Закрывать мат</span><button class="switch" data-flag="censor" role="switch" aria-label="Закрывать мат"></button></div>
+        <div class="q-opt only-twitch" title="Баннеры букмекеров и казино на стриме размоются сами"><span>Размыть рекламу на стриме</span><button class="switch" data-flag="blur_auto" role="switch" aria-label="Размыть рекламу на стриме"></button></div>
+        <div class="q-opt" title="В середине клипа кадр замирает и проходит твоя реклама"><span>Реклама в середине клипа</span><button class="switch" data-flag="ad_on" role="switch" aria-label="Реклама в середине клипа"></button></div>
+        <div class="q-lbl">Надпись сверху</div>
+        <div class="seg seg-sm q-seg">
+          <button data-proxy='#vTopMode [data-top="auto"]'>Своя</button>
+          <button data-proxy='#vTopMode [data-top="fixed"]'>Одна для всех</button>
+          <button data-proxy='#vTopMode [data-top="off"]'>Нет</button>
+        </div>
+      </div>
+      <button class="q-more" data-open="look"><i class="ti ti-adjustments-horizontal"></i>Все настройки</button>
+    </aside>
+
+    <div class="middle">
+      <div class="card source-card">
+        <div class="row drop-zone" data-drop="source">
+        <input id="source" type="text" placeholder="Ссылка на запись стрима Twitch или Kick либо файл">
+        <button class="icon-btn bordered" id="pickFile" aria-label="Выбрать файл" title="Выбрать файл записи"><i class="ti ti-folder-open"></i></button>
+        <button class="hidden" id="addQueue" title="Нарежется, когда закончится текущая нарезка"><i class="ti ti-playlist-add"></i>В очередь</button>
+        <button class="primary" id="go">Сделать клипы</button>
+      </div>
+        <div class="range-row" id="rangeRow">
+          <button class="switch" id="rangeSw" role="switch" aria-checked="false" aria-label="Только отрезок"></button>
+          <label class="range-lbl" for="rangeSw" id="rangeLbl">Только отрезок</label>
+          <span class="range-fields hidden" id="rangeFields">
+            <span>с</span><input type="text" id="rangeFrom" inputmode="numeric" placeholder="0:00:00" aria-label="Начало отрезка">
+            <span>до</span><input type="text" id="rangeTo" inputmode="numeric" placeholder="конца" aria-label="Конец отрезка">
+          </span>
+          <span class="range-hint" id="rangeHint"></span>
+        </div>
+        <div class="err" id="err"></div>
+      <div class="ok" id="note"></div>
+      <div class="beta-note only-video"><span class="beta">бета</span>Ссылки на YouTube пока в тестовом режиме: YouTube иногда не отдаёт видео, особенно через VPN. Надёжнее ссылка на VK Видео или файл с компьютера: перетащи его сюда.</div>
+        <div class="progress hidden" id="progress">
+        <div class="row between"><span class="lbl" id="pText"></span><span class="lbl" id="pPct"></span></div>
+        <div class="bar"><div id="pBar"></div></div>
+      </div>
+      </div>
+
+      <main id="mainView">
+        <div class="card">
+          <div class="free-note hidden" id="folderNote"></div>
+      
+
+      <div class="queue hidden" id="queue">
+        <div class="field-lbl first"><i class="ti ti-list"></i>Дальше по очереди</div>
+        <div id="queueList"></div>
+      </div>
+
+      <div class="results-head hidden" id="resultsHead">
+        <span class="lbl" id="resultsTitle"></span>
+        <select id="history" class="hidden" aria-label="Предыдущие нарезки" title="Предыдущие нарезки"></select>
+        <span class="seg seg-sm hidden" id="rateSort" title="Как показать клипы: самые яркие сверху или по порядку, как они идут на стриме"><button data-sort="best">Лучшие сверху</button><button data-sort="order">По порядку</button></span>
+        <button class="small" id="openFolder"><i class="ti ti-folder"></i>Открыть папку</button>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty">
+        <i class="ti ti-movie"></i>
+        <div class="only-twitch">Вставь ссылку на запись стрима с Twitch или Kick и нажми «Сделать клипы»</div>
+        <div class="only-video">Вставь ссылку на видео с VK или YouTube либо перетащи сюда файл видео и нажми «Сделать клипы»</div>
+        <div class="lbl">Нажми на готовый клип, чтобы посмотреть его</div>
+      </div>
+        </div>
+      </main>
+
+      <section id="settingsView" class="hidden">
+    <div class="card">
+      <div class="row between head">
+        <span class="title">Настройки · <span id="settingsTab"></span></span>
+        <div class="set-search"><i class="ti ti-search"></i><input id="setSearch" type="text" placeholder="Найти настройку: субтитры, вебка, шрифт…" aria-label="Найти настройку"><button class="icon-btn hidden" id="setSearchX" aria-label="Очистить" title="Очистить"><i class="ti ti-x"></i></button></div>
+        <button class="small" id="closeSettings" title="Вернуться к клипам"><i class="ti ti-arrow-left"></i>К клипам</button>
+      </div>
+      <div class="lbl set-empty hidden" id="setEmpty">Ничего не нашлось. Попробуй другое слово.</div>
+      <div class="seg pages" id="pages">
+        <button data-page="find"><i class="ti ti-target"></i>Поиск и нарезка</button>
+        <button data-page="look"><i class="ti ti-palette"></i>Оформление</button>
+        <button data-page="general"><i class="ti ti-adjustments"></i>Общее</button>
+      </div>
+      <div class="settings-layout" id="settingsLayout">
+        <div class="settings-main">
+
+          <section class="sec only-twitch" data-page="general">
+            <div class="sec-title"><i class="ti ti-brand-twitch"></i>Канал</div>
+            <div class="row">
+              <input id="channel" type="text" placeholder="twitch.tv/nickname">
+              <button id="saveChannel">Сохранить</button>
+            </div>
+            <div class="err" id="chErr"></div>
+            <div class="ok" id="chOk"></div>
+            <div class="field-lbl">Ещё каналы для автонарезки
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Для нарезчиков: программа следит сразу за несколькими стримерами и сама режет каждый стрим, когда он закончится. Какое оформление у какого стримера, выбирается в «Оформление» → «Пресеты». Работает, когда включена автонарезка.</span></span>
+            </div>
+            <div class="ad-free hidden" id="moreFree"><span>Несколько каналов — в полной версии.</span><button class="small" id="moreBuy"><i class="ti ti-key"></i>Полная версия</button></div>
+            <div id="moreList" class="chan-list"></div>
+            <div class="row">
+              <input id="moreInput" type="text" placeholder="twitch.tv/streamer">
+              <button id="moreAdd"><i class="ti ti-plus"></i>Добавить</button>
+            </div>
+            <div class="err" id="moreErr"></div>
+          </section>
+
+          <section class="sec" id="findSec" data-page="find">
+            <div class="sec-title"><i class="ti ti-target"></i>Что искать
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Чем выше ползунок, тем чаще такие моменты попадают в клипы. Поставь 0, чтобы программа их не искала.</span></span>
+            </div>
+            <div class="sliders">
+              <label class="sl"><span title="Выстрелы и взрывы">Выстрелы</span><input type="range" min="0" max="10" step="1" data-slider="gun"><b></b></label>
+              <label class="sl"><span>Смех</span><input type="range" min="0" max="10" step="1" data-slider="laugh"><b></b></label>
+              <label class="sl only-twitch"><span title="Чат пишет больше обычного: смеётся, удивляется. Только для Twitch: Kick не отдаёт чат целиком">Реакция чата</span><input type="range" min="0" max="10" step="1" data-slider="chat"><b></b></label>
+              <label class="sl"><span title="Крики, визг, вопли">Крики</span><input type="range" min="0" max="10" step="1" data-slider="scream"><b></b></label>
+              <label class="sl"><span title="Удары, грохот, разбитое стекло, хлопки дверей">Удары</span><input type="range" min="0" max="10" step="1" data-slider="impact"><b></b></label>
+              <label class="sl"><span title="Самые громкие места">Громкость</span><input type="range" min="0" max="10" step="1" data-slider="shout"><b></b></label>
+              <label class="sl"><span title="«Ого», «вау», «жесть», «ничего себе», мат">Восклицания</span><input type="range" min="0" max="10" step="1" data-slider="react"><b></b></label>
+            </div>
+            <div>
+              <div class="lbl hint">Крики и удары (грохот, разбитое стекло, хлопки дверей) программа узнаёт по звуку. Восклицания — по словам: «ого», «вау», «жесть», «ничего себе», мат.</div>
+              <div class="field-lbl">Слова и фразы
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Программа найдёт места, где говорят эти слова, и сделает из них клипы в первую очередь. Пиши через запятую. Окончания не важны: «скидка» найдёт и «скидки», и «скидку».</span></span>
+              </div>
+              <input type="text" id="vKeywords" placeholder="Например: промокод, скидка, ничего себе" data-text="keywords">
+              <div class="lbl hint" id="vSpeechHint">Для слов и восклицаний программа сначала прослушает всю речь <span class="only-video">видео</span><span class="only-twitch">стрима</span>: это дольше, особенно без видеокарты NVIDIA<span class="only-twitch"> (на стриме в несколько часов — от 10 минут до часа и больше)</span>.</div>
+            </div>
+          </section>
+
+          <section class="sec" data-page="find">
+            <div class="sec-title"><i class="ti ti-scissors"></i>Клипы</div>
+            <div class="seg cut-seg only-video" id="vCutMode">
+              <button data-cut="best">Лучшие моменты</button>
+              <button data-cut="parts">Всё видео по частям</button>
+            </div>
+            <div class="opts">
+              <label class="opt only-twitch"><span>Клипов</span><input type="number" min="1" max="30" data-num="clips"></label>
+              <div class="opt only-twitch"><span>Длина, сек
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Клип будет не короче первого числа и не длиннее второго. Программа оставляет только суть момента: если разговор сменил тему или перестрелка закончилась, клип будет короче.</span></span>
+              </span><span class="range2">от <input type="number" min="5" max="180" data-num="min_length"> до <input type="number" min="10" max="180" data-num="length"></span></div>
+              <label class="opt only-video cut-best"><span>Клипов</span><input type="number" min="1" max="30" data-num="v_clips"></label>
+              <div class="opt only-video cut-best"><span>Длина, сек
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Клип будет не короче первого числа и не длиннее второго. Внутри этих границ программа оставляет связный кусок: без обрывков чужих разговоров.</span></span>
+              </span><span class="range2">от <input type="number" min="5" max="180" data-num="v_min_length"> до <input type="number" min="10" max="180" data-num="v_length"></span></div>
+              <div class="opt only-video cut-parts"><span>Делить</span>
+                <span class="seg seg-sm" id="vPartBy"><button data-by="length">по длине</button><button data-by="count">по количеству</button></span></div>
+              <label class="opt only-video cut-parts part-length"><span>Длина части, сек</span><input type="number" min="10" max="180" data-num="v_part_length"></label>
+              <label class="opt only-video cut-parts part-count"><span>Частей</span><input type="number" min="1" max="200" data-num="v_parts"></label>
+              <div class="opt only-video cut-parts"><span>Оценивать части
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Каждая часть получит оценку от 1 до 10: «В Shorts», «Можно» или «Проходная». Программа смотрит, цепляет ли начало, понятна ли часть без предыдущей, есть ли в ней смех, крики, выстрелы и яркий момент. Сверху окажутся лучшие части, их и выкладывай. Добавляет к нарезке около 10 секунд на каждые 10 минут видео.</span></span>
+              </span><button class="switch" data-flag="v_rate_parts" role="switch" aria-label="Оценивать части"></button></div>
+              <div class="opt only-twitch"><span>Без казино
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Моменты с рулеткой, слотами и ставками выкидываются: TikTok их не пропускает.</span></span>
+              </span><button class="switch" data-flag="skip_casino" role="switch" aria-label="Без казино"></button></div>
+              <div class="opt" id="noRepeatOpt"><span>Не повторять моменты
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Если нарезать то же самое ещё раз, программа возьмёт следующие по яркости моменты, а не те, из которых клипы уже сделаны. Старые клипы остаются в папке. Выключи, чтобы нарезать всё заново: тогда старые клипы заменятся новыми.</span></span>
+              </span><button class="switch" data-flag="no_repeat" role="switch" aria-label="Не повторять моменты"></button></div>
+            </div>
+            <div class="lbl hint only-video cut-parts" id="vPartsHint"></div>
+          </section>
+
+          <section class="sec only-twitch" data-page="look" id="presetSec">
+            <div class="sec-title"><i class="ti ti-stack-2"></i>Пресеты
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Пресет — всё оформление разом: кадр, вебка, надпись, субтитры, картинка и эффекты. Настрой, как нравится, и сохрани под своим названием. Для каждого стримера можно выбрать свой пресет: его стримы будут нарезаться в этом оформлении сами.</span></span>
+            </div>
+            <div class="row preset-row">
+              <select id="presetSel" aria-label="Пресет"></select>
+              <span class="preset-state" id="presetState"></span>
+            </div>
+            <div class="row preset-btns">
+              <button class="small" id="presetSave"><i class="ti ti-device-floppy"></i>Сохранить</button>
+              <button class="small" id="presetNew"><i class="ti ti-plus"></i>Сохранить как новый</button>
+              <button class="small" id="presetRename"><i class="ti ti-pencil"></i>Переименовать</button>
+              <button class="small danger-btn" id="presetDel"><i class="ti ti-trash"></i>Удалить</button>
+            </div>
+            <div class="field-lbl">Кому какой пресет</div>
+            <div id="chanPresets" class="chan-presets"></div>
+            <div class="lbl hint">Стримы этих каналов (и автонарезка, и ссылка в главном поле) нарежутся в выбранном оформлении, какое бы ни стояло сейчас. «Как сейчас» — текущие настройки.</div>
+          </section>
+
+          <section class="sec only-video" data-page="look">
+            <div class="sec-title"><i class="ti ti-zoom-in"></i>Кадр
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">«Видео + анимация» — формат вирусных роликов: сверху подкаст или видео, снизу залипательная анимация, которая держит зрителя. Анимацию выбери в разделе «Анимация».</span></span>
+            </div>
+            <div class="seg" id="vSplit"><button data-split="0">Видео по центру</button><button data-split="1">Видео + анимация</button></div>
+            <div class="v-zoom-row">
+              <label class="sl"><span>Приближение</span><input type="range" min="0" max="40" step="1" id="vZoom"><b id="vZoomVal"></b></label>
+              <div class="lbl hint">Насколько крупно видео в середине: чем больше, тем сильнее обрезаются края. Результат видно в предпросмотре справа.</div>
+            </div>
+            <div class="v-split-row hidden">
+              <div class="field-lbl">Где видео</div>
+              <div class="seg" id="vSplitPos"><button data-pos="top">Сверху</button><button data-pos="bottom">Снизу</button></div>
+              <label class="sl"><span>Высота видео</span><input type="range" min="30" max="50" step="1" id="vSplitH"><b id="vSplitHVal"></b></label>
+              <div class="lbl hint">Видео обрезается по краям под свою часть кадра и никогда не растягивается. Надпись сверху встанет на стык видео и анимации.</div>
+            </div>
+          </section>
+
+          <section class="sec" data-page="look">
+            <div class="sec-title"><i class="ti ti-typography"></i><span class="only-video">Надписи</span><span class="only-twitch">Надпись сверху</span>
+              <span class="tip only-twitch" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Крупная надпись в каждом клипе, как заголовок: программа может сама взять самую яркую фразу из клипа, или ставь одну свою на все.</span></span>
+            </div>
+            <div class="field-lbl first only-video">Надпись сверху</div>
+            <div class="seg" id="vTopMode">
+              <button data-top="auto">Своя для каждого клипа</button>
+              <button data-top="fixed">Одна для всех</button>
+              <button data-top="off">Нет</button>
+            </div>
+            <div class="lbl hint" id="vTopHint">Программа предложит надпись из самой яркой фразы клипа. Поправить её можно кнопкой ✎ у готового клипа.</div>
+            <input type="text" id="vTopText" class="hidden top-text" placeholder="ЗАСТАВИЛ НЕЙРОСЕТЬ СДЕЛАТЬ РЕДУКС" data-text="top_text">
+            <div class="only-twitch cap-on">
+              <div class="field-lbl">Размер и положение</div>
+              <label class="sl"><span>Размер</span><input type="range" min="36" max="140" step="2" data-tcap="top_size" data-kind="size"><b></b></label>
+              <label class="sl"><span>Выше / ниже</span><input type="range" min="-1400" max="1400" step="10" data-tcap="top_shift"><b></b></label>
+              <div class="lbl hint">Сама встаёт на границу вебки и игры, в «Весь кадр» — над видео, в «Без вебки» — под меню TikTok сверху. Двигай ползунком или перетащи надпись мышкой на схеме справа.</div>
+              <div class="lay-warn hidden" id="capWarn"></div>
+            </div>
+            <div class="only-video split-hide">
+            <div class="field-lbl">Надпись снизу</div>
+            <input type="text" id="vBottomText" placeholder="Полное видео уже на канале: ..." data-text="v_bottom_text">
+            <div class="field-lbl">Картинка, гифка или видео снизу (необязательно)</div>
+            <div class="row image-row drop-zone" data-drop="v_bottom_image">
+              <img id="vImageThumb" class="image-thumb hidden" alt="">
+              <div class="path" id="vImage"></div>
+              <button id="vPickImage">Выбрать</button>
+              <button id="vClearImage" class="hidden">Убрать</button>
+            </div>
+            <div class="lbl hint">PNG, JPG, GIF, MP4 или MOV: нажми «Выбрать» или перетащи файл сюда. Гифка и видео крутятся по кругу весь клип, прозрачный фон у MOV и GIF сохраняется.</div>
+            <label class="sl hidden" id="vMediaSizeRow"><span>Размер</span><input type="range" min="20" max="100" step="5" id="vMediaSize"><b id="vMediaSizeVal"></b></label>
+            </div>
+            <div class="cap-on">
+            <div class="field-lbl">Цвет обводки</div>
+            <div class="swatches" id="vColors"></div>
+            <div class="field-lbl"><span class="only-video">Шрифт надписей</span><span class="only-twitch">Шрифт надписи</span></div>
+            <div class="fonts" id="vFontList"></div>
+            <button class="lay-reset add-font"><i class="ti ti-upload"></i>Свой шрифт (.ttf, .otf)</button>
+            </div>
+          </section>
+
+          <section class="sec only-video" data-page="look" id="vLaySec">
+            <div class="sec-title"><i class="ti ti-layout-distribute-horizontal"></i>Размер и положение
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Программа сама ставит всё выше полосатой зоны внизу: там TikTok пишет ник и описание. Ползунками можно подвинуть и поменять размер, результат сразу видно в предпросмотре.</span></span>
+            </div>
+            <div class="field-lbl first">Надпись сверху</div>
+            <label class="sl"><span>Размер</span><input type="range" min="36" max="140" step="2" data-lay="v_top_size" data-kind="size"><b></b></label>
+            <label class="sl"><span>Выше / ниже</span><input type="range" min="-400" max="400" step="10" data-lay="v_top_shift" data-kind="shift"><b></b></label>
+            <div class="field-lbl">Видео</div>
+            <label class="sl"><span>Выше / ниже</span><input type="range" min="-600" max="600" step="10" data-lay="v_video_shift" data-kind="shift"><b></b></label>
+            <div class="lay-media"><div class="field-lbl">Картинка снизу</div>
+            <label class="sl"><span>Выше / ниже</span><input type="range" min="-400" max="400" step="10" data-lay="v_media_shift" data-kind="shift"><b></b></label></div>
+            <div class="field-lbl">Надпись снизу</div>
+            <label class="sl"><span>Размер</span><input type="range" min="36" max="140" step="2" data-lay="v_bottom_size" data-kind="size"><b></b></label>
+            <label class="sl"><span>Выше / ниже</span><input type="range" min="-400" max="400" step="10" data-lay="v_bottom_shift" data-kind="shift"><b></b></label>
+            <div class="lay-warn hidden" id="layWarn"></div>
+            <button class="lay-reset" id="layReset"><i class="ti ti-restore"></i>Вернуть как было</button>
+          </section>
+
+          <section class="sec only-twitch" data-page="look">
+            <div class="sec-title"><i class="ti ti-device-mobile"></i>Кадр
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Как стрим 16:9 ляжет в вертикальный клип 9:16. Стримишь без вебки — выбирай «Без вебки»: игра будет на весь экран.</span></span>
+            </div>
+            <div class="seg frame-seg" id="frameSeg">
+              <button data-frame="cam" data-fill="game">С вебкой</button>
+              <button data-frame="cam" data-fill="anim">Вебка + анимация</button>
+              <button data-frame="fill">Без вебки</button>
+              <button data-frame="blur">Весь кадр</button>
+            </div>
+            <div class="lbl hint" id="frameHint"></div>
+            <div class="frame-cam">
+              <div class="opts">
+                <div class="opt"><span>Находить вебку сама
+                  <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">В каждом клипе программа сама находит твоё лицо и рамку вебки вокруг него, даже если по ходу стрима ты её передвинул. Если найти не получится (тебя нет в кадре), возьмётся рамка, выделенная вручную.</span></span>
+                </span><button class="switch" data-flag="facecam_auto" role="switch" aria-label="Находить вебку сама"></button></div>
+              </div>
+              <button class="wide" id="pickCam"><i class="ti ti-crop"></i>Выделить вебку на кадре</button>
+              <div class="lbl center" id="camState"></div>
+              <div class="field-lbl">Где вебка</div>
+              <div class="seg" id="camPos"><button data-pos="top">Сверху</button><button data-pos="bottom">Снизу</button></div>
+              <label class="sl"><span>Высота вебки</span><input type="range" min="19" max="50" step="1" id="camHeight"><b></b></label>
+              <label class="sl"><span>Ширина вебки</span><input type="range" min="50" max="100" step="1" id="camWidth"><b></b></label>
+              <div class="cam-bands-row">
+                <div class="field-lbl">По бокам вебки</div>
+                <div class="seg" id="camBands"><button data-b="blur">Размытый фон</button><button data-b="black">Чёрные полосы</button></div>
+              </div>
+              <div class="lbl hint">«Авто» — высота по форме рамки вебки. Вебка никогда не растягивается: если её место другой формы, берётся середина рамки. Надпись и субтитры встают на место сами.</div>
+            </div>
+            <div class="frame-band">
+              <div class="opt"><span>Размытые полосы сверху и снизу
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Кусок стрима становится чуть ниже, а сверху и снизу появляется размытый фон из этого же кадра. Туда удобно ставить надпись и субтитры, и они не закрывают игру.</span></span>
+              </span><button class="switch" data-flag="fill_blur" role="switch" aria-label="Размытые полосы сверху и снизу"></button></div>
+              <label class="sl band-size"><span>Высота полос</span><input type="range" min="5" max="25" step="1" id="bandSize"><b id="bandSizeVal"></b></label>
+            </div>
+            <div class="frame-crop">
+              <div class="field-lbl" id="cropTitle">Какую часть стрима брать</div>
+              <div class="crop-map" id="cropMap">
+                <img id="cropImg" alt="">
+                <div class="crop-empty" id="cropEmpty">
+                  <span>Здесь будет кадр твоего стрима</span>
+                  <button class="small" id="cropLoad"><i class="ti ti-photo-down"></i>Показать кадр со стрима</button>
+                </div>
+                <div class="crop-win" id="cropWin"></div>
+              </div>
+              <label class="sl"><span>Левее / правее</span><input type="range" min="0" max="100" step="1" data-crop="crop_x"><b></b></label>
+              <label class="sl"><span>Приблизить</span><input type="range" min="0" max="50" step="1" data-crop="crop_zoom"><b></b></label>
+              <label class="sl" id="cropYRow"><span>Выше / ниже</span><input type="range" min="0" max="100" step="1" data-crop="crop_y"><b></b></label>
+              <div class="lbl hint" id="cropHint">Светлая рамка — то, что попадёт в клип. Тащи её мышкой здесь или прямо на схеме справа, там же колёсиком мыши приближай. «Выше / ниже» работает, когда кадр приближен.</div>
+              <button class="lay-reset" id="cropReset"><i class="ti ti-focus-centered"></i>По центру</button>
+            </div>
+          </section>
+
+          <section class="sec hidden" data-page="look" id="animSec">
+            <div class="sec-title"><i class="ti ti-ball-basketball"></i>Анимация
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Залипательные анимации держат зрителя, пока он слушает. Их рисует сама программа, авторских прав на них нет. Симуляции с шариками в каждом клипе свои и подстраиваются под его длину: самое интересное (последнее кольцо, полный круг) случается ближе к концу клипа.</span></span>
+            </div>
+            <div class="field-lbl first">Залипательные: в каждом клипе свой прогон</div>
+            <div class="anim-list" id="simList"></div>
+            <div class="field-lbl">Спокойные фоны</div>
+            <div class="anim-list" id="animList"></div>
+            <div class="row image-row drop-zone hidden" data-drop="anim_file" id="animOwnRow">
+              <div class="path" id="animOwnPath"></div>
+              <button id="animOwnPick">Выбрать видео</button>
+            </div>
+            <div class="lbl hint" id="animHint">Наведи на анимацию, чтобы посмотреть её в движении.</div>
+            <div id="simOpts">
+              <div class="field-lbl">Надпись на анимации
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Вопрос, который цепляет: «Сможет выбраться?», «Заполнит круг?». Зритель досматривает, чтобы узнать ответ. Пусто — без надписи.</span></span>
+              </div>
+              <div class="row">
+                <input type="text" id="animText" maxlength="60" placeholder="Сможет выбраться?">
+                <button class="small" id="animHook" title="Подставить вопрос для этой анимации"><i class="ti ti-bulb"></i>Идея</button>
+              </div>
+              <div class="opts anim-opts">
+                <div class="opt"><span>Звук ударов
+                  <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Мягкая нота на каждый удар шарика, мелодия идёт вверх. Очень тихо, под голосом: речь не перебивает.</span></span>
+                </span><button class="switch" data-flag="anim_sound" role="switch" aria-label="Звук ударов"></button></div>
+              </div>
+              <div class="field-lbl">Цвета</div>
+              <div class="seg" id="animPalette"><button data-pal="rainbow">Радуга</button><button data-pal="brand">Красно-чёрная</button><button data-pal="neon">Неон</button></div>
+              <div class="field-lbl">Свой логотип вместо шарика
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Твоя аватарка или логотип станет шариком (в «Попади в угол» — летающим логотипом). PNG с прозрачным фоном смотрится лучше всего.</span></span>
+              </div>
+              <div class="row image-row drop-zone" data-drop="anim_logo">
+                <img id="logoThumb" class="image-thumb hidden" alt="">
+                <div class="path" id="logoPath"></div>
+                <button id="logoPick">Выбрать</button>
+                <button id="logoClear" class="hidden">Убрать</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="sec only-twitch" data-page="look">
+            <div class="sec-title"><i class="ti ti-photo"></i>Картинка или гифка
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Твоя картинка, гифка или видео поверх клипа: логотип, ссылка на канал, промокод. Ставится в каждый клип в одно и то же место.</span></span>
+            </div>
+            <div class="row image-row drop-zone" data-drop="image">
+              <img id="imgThumb" class="image-thumb hidden" alt="">
+              <div class="path" id="imgPath"></div>
+              <button id="pickImg">Выбрать</button>
+              <button id="clearImg" class="hidden">Убрать</button>
+            </div>
+            <div class="lbl hint">PNG, JPG, GIF, MP4 или MOV: нажми «Выбрать» или перетащи файл сюда. Гифка и видео крутятся по кругу весь клип, прозрачный фон у MOV и GIF сохраняется.</div>
+            <div id="imgControls" class="img-controls hidden">
+              <label class="sl"><span>Размер</span><input type="range" min="5" max="100" step="1" data-img="image_size"><b></b></label>
+              <label class="sl"><span>Левее / правее</span><input type="range" min="0" max="100" step="1" data-img="image_x"><b></b></label>
+              <label class="sl"><span>Выше / ниже</span><input type="range" min="0" max="100" step="1" data-img="image_y"><b></b></label>
+              <div class="lbl hint">Картинку можно просто перетащить мышкой на схеме справа, а колёсиком мыши над ней поменять размер.</div>
+              <div class="lay-warn hidden" id="imgWarn"></div>
+              <button class="lay-reset" id="imgReset"><i class="ti ti-restore"></i>Вернуть как было</button>
+            </div>
+          </section>
+
+          <section class="sec" data-page="look" id="fxSec">
+            <div class="sec-title"><i class="ti ti-sparkles"></i>Эффекты и уникализация
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Каждый клип получает свои случайные значения в этих пределах: цвет, приближение и наклон немного разные, поэтому клипы с одного стрима не выглядят одинаковыми копиями. В предпросмотре показано среднее значение. Точный результат — кнопка «Тест-рендер».</span></span>
+            </div>
+            <div class="fx-rows">
+              <div class="opt"><span>Сдвиг цвета</span><button class="switch" data-flag="fx_hue" role="switch" aria-label="Сдвиг цвета"></button></div>
+              <label class="sl fx-sl" data-need="fx_hue"><span>До</span><input type="range" min="3" max="40" step="1" data-fx="fx_hue_max"><b></b></label>
+              <div class="opt"><span>Приближение</span><button class="switch" data-flag="fx_zoom" role="switch" aria-label="Приближение"></button></div>
+              <label class="sl fx-sl" data-need="fx_zoom"><span>До</span><input type="range" min="1" max="15" step="1" data-fx="fx_zoom_max"><b></b></label>
+              <div class="opt"><span>Наклон кадра</span><button class="switch" data-flag="fx_tilt" role="switch" aria-label="Наклон кадра"></button></div>
+              <label class="sl fx-sl" data-need="fx_tilt"><span>До</span><input type="range" min="0.3" max="3" step="0.1" data-fx="fx_tilt_max"><b></b></label>
+              <div class="opt"><span>Зерно плёнки</span><button class="switch" data-flag="fx_grain" role="switch" aria-label="Зерно плёнки"></button></div>
+              <label class="sl fx-sl" data-need="fx_grain"><span>Сила</span><input type="range" min="2" max="30" step="1" data-fx="fx_grain_amount"><b></b></label>
+              <div class="opt"><span>Виньетка (тёмные углы)</span><button class="switch" data-flag="fx_vignette" role="switch" aria-label="Виньетка"></button></div>
+              <div class="opt"><span>Резкость</span><button class="switch" data-flag="fx_sharpen" role="switch" aria-label="Резкость"></button></div>
+              <div class="opt"><span>Рамка по краю</span><button class="switch" data-flag="fx_border" role="switch" aria-label="Рамка по краю"></button></div>
+              <div class="fx-sub" data-need="fx_border">
+                <div class="swatches" id="borderColors"></div>
+                <label class="sl fx-sl"><span>Толщина</span><input type="range" min="4" max="40" step="2" data-fx="fx_border_width"><b></b></label>
+              </div>
+              <div class="opt"><span>Полоса прогресса</span><button class="switch" data-flag="fx_progress" role="switch" aria-label="Полоса прогресса"></button></div>
+              <div class="fx-sub" data-need="fx_progress">
+                <div class="swatches" id="progressColors"></div>
+                <div class="seg seg-sm" id="progressPos"><button data-p="top">Сверху</button><button data-p="bottom">Снизу</button></div>
+              </div>
+              <div class="field-lbl">Частицы поверх кадра</div>
+              <div class="seg" id="fxParticles"><button data-pt="off">Нет</button></div>
+            </div>
+            <button class="lay-reset" id="fxReset"><i class="ti ti-restore"></i>Выключить все эффекты</button>
+          </section>
+
+          <section class="sec only-twitch" data-page="look" id="blurSec">
+            <div class="sec-title"><i class="ti ti-blur"></i>Размыть рекламу на стриме
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Баннеры букмекеров и казино на стриме (у вебки, в углу экрана) TikTok режет. Выдели их мышкой на кадре — эти места размоются во всех клипах стримера. Или включи автопоиск: программа сама прочитает надписи на кадрах каждого стрима и размоет рекламу 1xBet, Fonbet, Winline, Pin-Up и других.</span></span>
+            </div>
+            <div class="ad-free hidden" id="blurFree"><span>Размытие рекламы попадает в клипы только в полной версии.</span><button class="small" id="blurBuy"><i class="ti ti-key"></i>Полная версия</button></div>
+            <div class="opt"><span>Искать рекламу сама (по надписям)</span><button class="switch" data-flag="blur_auto" role="switch" aria-label="Искать рекламу сама"></button></div>
+            <div class="row blur-row">
+              <select id="blurChan" aria-label="Канал"></select>
+              <button class="small" id="blurLoad"><i class="ti ti-photo-down"></i>Кадр со стрима</button>
+              <button class="small" id="blurFind"><i class="ti ti-scan"></i>Найти рекламу</button>
+            </div>
+            <div class="blur-map" id="blurMap">
+              <img id="blurImg" alt="">
+              <div class="crop-empty" id="blurEmpty"><span>Нажми «Кадр со стрима», потом выдели рекламу мышкой</span></div>
+            </div>
+            <div class="lbl hint" id="blurHint">Зажми мышку и протяни рамку вокруг рекламы. Крестик убирает рамку. Места сохраняются для выбранного канала; «Все стримы» — для любых записей и файлов.</div>
+            <div class="err" id="blurErr"></div>
+          </section>
+
+          <section class="sec" data-page="look" id="adSec">
+            <div class="sec-title"><i class="ti ti-ad-2"></i>Реклама в середине клипа
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Ближе к середине клипа (или через столько секунд от начала, сколько ты укажешь), когда заканчивается фраза, кадр замирает и поверх него проходит твоя реклама: картинка, гифка или видео. Потом клип идёт дальше с того же места. В клипах короче 12 секунд рекламы не будет.</span></span>
+              <button class="switch sec-switch" data-flag="ad_on" role="switch" aria-label="Реклама в середине клипа"></button>
+            </div>
+            <div id="adBody">
+              <div class="ad-free hidden" id="adFree"><span>Реклама попадает в клипы только в полной версии. Настроить и посмотреть её можно и сейчас.</span><button class="small" id="adBuy"><i class="ti ti-key"></i>Полная версия</button></div>
+              <div class="row image-row drop-zone" data-drop="ad_file">
+                <img id="adThumb" class="image-thumb hidden" alt="">
+                <div class="path" id="adPath"></div>
+                <button id="adPick">Выбрать</button>
+                <button id="adClear" class="hidden">Убрать</button>
+              </div>
+              <div class="lbl hint">PNG, JPG, GIF, MP4, MOV или WEBM: нажми «Выбрать» или перетащи файл сюда. Прозрачный фон сохраняется.</div>
+              <div id="adControls" class="img-controls hidden">
+                <div class="lbl" id="adState"></div>
+                <div class="lay-warn hidden" id="adWarn"></div>
+                <div class="field-lbl">Когда показывать
+                  <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">«В середине» — ближе к середине клипа. «Через N секунд» — около этой секунды от начала клипа, в конце ближайшей фразы. Если клип для этого слишком короткий, реклама встанет в середину.</span></span>
+                </div>
+                <div class="seg" id="adWhen">
+                  <button data-when="middle">В середине</button>
+                  <button data-when="after">Через N секунд</button>
+                </div>
+                <label class="sl hidden" id="adAfterRow"><span>Через</span><input type="range" min="3" max="30" step="1" data-ad="ad_after"><b></b></label>
+                <label class="sl" id="adSecondsRow"><span>Сколько секунд</span><input type="range" min="1" max="10" step="0.5" data-ad="ad_seconds"><b></b></label>
+                <label class="sl" id="adSpeedRow"><span>Ускорение</span><input type="range" min="1" max="2" step="0.1" data-ad="ad_speed"><b></b></label>
+                <label class="sl"><span>Размер</span><input type="range" min="10" max="100" step="1" data-ad="ad_size"><b></b></label>
+                <label class="sl"><span>Левее / правее</span><input type="range" min="0" max="100" step="1" data-ad="ad_x"><b></b></label>
+                <label class="sl"><span>Выше / ниже</span><input type="range" min="0" max="100" step="1" data-ad="ad_y"><b></b></label>
+                <div class="field-lbl">Замерший кадр</div>
+                <div class="seg" id="adBack">
+                  <button data-back="none">Как есть</button>
+                  <button data-back="dim">Затемнить</button>
+                  <button data-back="blur">Размыть</button>
+                </div>
+                <div id="adSoundRows">
+                  <div class="opt"><span>Звук рекламы</span><button class="switch" data-flag="ad_sound" role="switch" aria-label="Звук рекламы"></button></div>
+                  <label class="sl" id="adVolRow"><span>Громкость</span><input type="range" min="5" max="100" step="5" data-ad="ad_volume"><b></b></label>
+                </div>
+                <div class="field-lbl">Пометка рекламы
+                  <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Мелкая строка под рекламой, например «Реклама. ООО «Ромашка», erid: 2Vabc». За платную рекламу в России обычно нужна такая пометка. Можно оставить пустой.</span></span>
+                </div>
+                <input type="text" id="adLabel" maxlength="200" placeholder="Реклама. Рекламодатель, erid: ...">
+                <div class="lbl hint">На предпросмотре справа нажми «Реклама»: её можно двигать мышкой, а колёсиком менять размер. В одном клипе её можно выключить или перенести в окне ✎.</div>
+                <button class="lay-reset" id="adReset"><i class="ti ti-restore"></i>Размер и место как было</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="sec" data-page="look">
+            <div class="sec-title"><i class="ti ti-badge-cc"></i>Субтитры
+              <button class="switch sec-switch only-twitch" data-flag="subtitles" role="switch" aria-label="Субтитры"></button>
+              <button class="switch sec-switch only-video" data-flag="v_subtitles" role="switch" aria-label="Субтитры"></button>
+            </div>
+            <div class="subs-body" id="subsBlock">
+              <div class="opt"><span>Закрывать мат
+                <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Мат в субтитрах и надписях закрывается точками: Б...Ь.</span></span>
+              </span><button class="switch" data-flag="censor" role="switch" aria-label="Закрывать мат"></button></div>
+              <div class="field-lbl">Где субтитры</div>
+              <div class="seg" id="subPos">
+                <button data-pos="top">Сверху</button>
+                <button data-pos="center">По центру</button>
+                <button data-pos="bottom">Снизу</button>
+              </div>
+              <label class="sl sub-shift"><span>Выше / ниже</span><input type="range" min="-1400" max="1400" step="10" id="subShift"><b id="subShiftVal"></b></label>
+              <div class="lay-warn hidden" id="subWarn"></div>
+              <div class="field-lbl">Цвет выделенного слова</div>
+              <div class="swatches" id="swatches"></div>
+              <div class="field-lbl">Шрифт</div>
+              <div class="fonts" id="fontList"></div>
+              <button class="lay-reset add-font"><i class="ti ti-upload"></i>Свой шрифт (.ttf, .otf)</button>
+              <div class="err font-err" id="fontErr"></div>
+              <div class="field-lbl">Размер</div>
+              <label class="sl size"><input type="range" id="subSize" step="2"><b id="subSizeVal"></b></label>
+              <div class="lbl hint only-twitch">Кнопки ставят субтитры под вебку, в середину или прямо над зоной TikTok. Ползунком «Выше / ниже» или мышкой на схеме справа их можно поставить куда угодно.</div>
+              <div class="lbl hint only-video">Кнопки ставят субтитры сверху, по центру или снизу видео. Ползунком «Выше / ниже» их можно поставить куда угодно.</div>
+            </div>
+            <div class="lbl hint subs-off" id="subsOff">Субтитры выключены: в клипах будет только речь, без текста.</div>
+          </section>
+
+          <section class="sec" data-page="general" id="goriSec">
+            <div class="sec-title"><i class="ti ti-layout-kanban"></i>GORI Studio</div>
+            <div class="opt"><span>Отправлять готовые клипы в GORI
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Каждый клип появится в базе «Контент» со стадией «Готово к публикации», с файлом, превью, транскриптом и описанием. Если GORI Studio закрыт, клипы подождут в очереди и уйдут, когда он откроется.</span></span>
+            </span><button class="switch" data-flag="gori_on" role="switch" aria-label="Отправлять в GORI Studio"></button></div>
+            <div class="lbl" id="goriState">Проверяю GORI Studio…</div>
+            <div class="field-lbl">Бренд</div>
+            <select id="goriBrand"></select>
+            <div class="field-lbl">Каналы</div>
+            <div id="goriChans" class="gori-chans"></div>
+            <div class="row">
+              <button class="small" id="goriFlush"><i class="ti ti-send"></i>Отправить очередь сейчас</button>
+              <button class="small" id="goriOpen"><i class="ti ti-external-link"></i>Открыть GORI</button>
+            </div>
+          </section>
+
+          <section class="sec" data-page="general" id="macSec">
+            <div class="sec-title"><i class="ti ti-microphone"></i>Речь, загрузка, экспорт</div>
+            <div class="field-lbl">Распознавание речи</div>
+            <select id="whisperModel">
+              <option value="small">Быстрая (small, ~0,5 ГБ)</option>
+              <option value="medium">Точнее (medium, ~1,5 ГБ)</option>
+              <option value="large-v3-turbo">Самая точная (large-v3-turbo, ~1,6 ГБ)</option>
+            </select>
+            <select id="speechLang">
+              <option value="ru">Язык речи: русский</option><option value="en">Язык речи: английский</option>
+              <option value="auto">Язык речи: определить сам</option>
+            </select>
+            <div class="field-lbl">Видео, которые просят войти</div>
+            <select id="cookiesBrowser">
+              <option value="">Не брать cookies из браузера</option><option value="safari">Брать cookies из Safari</option>
+              <option value="chrome">Брать cookies из Chrome</option><option value="firefox">Брать cookies из Firefox</option>
+            </select>
+            <div class="field-lbl">Мульти-экспорт</div>
+            <div class="opt"><span>Ещё квадрат 1:1</span><button class="switch" data-flag="export_square" role="switch" aria-label="Квадрат 1:1"></button></div>
+            <div class="opt"><span>Ещё горизонталь 16:9</span><button class="switch" data-flag="export_wide" role="switch" aria-label="Горизонталь 16:9"></button></div>
+            <select id="bitrate">
+              <option value="high">Качество: высокое (10 Мбит/с)</option><option value="medium">Качество: среднее (6 Мбит/с)</option>
+              <option value="small">Качество: лёгкие файлы (3,5 Мбит/с)</option>
+            </select>
+            <div class="field-lbl">Имя файла</div>
+            <input type="text" id="nameTpl" placeholder="{источник}_{дата}_{n}_{score}">
+            <div class="field-lbl">Удобства</div>
+            <div class="opt"><span>Предлагать нарезать ссылку из буфера</span><button class="switch" data-flag="clipboard_watch" role="switch" aria-label="Следить за буфером"></button></div>
+            <div class="opt"><span>Описания через Claude (свой ключ)
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">По умолчанию заголовок, описание и хэштеги придумываются прямо на компьютере. Если вставить свой ключ Anthropic API, их напишет Claude: это платно по тарифу Anthropic. Ключ хранится в защищённом хранилище системы.</span></span>
+            </span><button class="switch" data-flag="claude_meta" role="switch" aria-label="Описания через Claude"></button></div>
+            <div class="row"><input type="password" id="claudeKey" placeholder="Ключ Anthropic API (sk-ant-…)" autocomplete="off"><button class="small" id="claudeKeySave">Сохранить</button></div>
+            <div class="lbl" id="claudeKeyState"></div>
+          </section>
+
+          <section class="sec" data-page="general">
+            <div class="sec-title"><i class="ti ti-folder"></i>Программа</div>
+            <div class="opt only-twitch"><span>Запускать при входе в macOS
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Программа будет сама открываться свёрнутой при включении компьютера. Удобно вместе с автонарезкой: не нужно помнить, что её надо запустить перед стримом.</span></span>
+            </span><button class="switch" id="autostartSw" role="switch" aria-label="Запускать при входе в macOS"></button></div>
+            <div class="field-lbl">Папка для клипов</div>
+            <div class="row">
+              <div class="path" id="outDir"></div>
+              <button id="changeOut">Изменить</button>
+            </div>
+            <div class="field-lbl">Место на диске
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Программа с библиотеками и нейросети занимают несколько гигабайт. Их можно перенести на другой диск: Клиппер закроется, скопирует всё в окне с прогрессом и откроется уже оттуда. Настройки, ключ и клипы останутся как были, на рабочем столе появится новый ярлык.</span></span>
+            </div>
+            <div class="lbl sto-text" id="stoText">Считаю…</div>
+            <div class="row sto-row">
+              <select id="stoDisk" aria-label="Диск"></select>
+              <button id="stoMove"><i class="ti ti-transfer"></i>Перенести</button>
+            </div>
+            <div class="lbl hint" id="stoNote"></div>
+            <div class="field-lbl">Обновления</div>
+            <div class="opt"><span>Обновляться автоматически
+              <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Программа сама проверяет, вышла ли новая версия, и скачивает её: обычно это несколько мегабайт. Установится она при следующем запуске, либо сразу, если нажать «Перезапустить». Твои настройки и клипы остаются на месте.</span></span>
+            </span><button class="switch" id="updSw" role="switch" aria-label="Обновляться автоматически"></button></div>
+            <div class="row upd-row">
+              <span class="lbl" id="updVer"></span>
+              <button class="small" id="updCheck"><i class="ti ti-refresh"></i>Проверить обновления</button>
+            </div>
+            <div class="lbl" id="updState"></div>
+            <div class="field-lbl">Версия</div>
+            <div class="lbl">Клиппер для Mac: все функции открыты, без ключей и лимитов</div>
+            <div class="field-lbl">Что-то не работает?</div>
+            <button id="helpBtn2"><i class="ti ti-lifebuoy"></i>Сообщить о проблеме</button>
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </section>
+    </div>
+    <aside class="preview-col" id="previewCol" aria-label="Предпросмотр">
+      <div class="side-title"><i class="ti ti-device-mobile"></i>Превью клипа</div>
+    <div class="seg ad-view hidden" id="adView"><button data-v="clip">Клип</button><button data-v="ad">Реклама</button></div>
+    <div class="phone" id="phone">
+      <canvas id="phCanvas"></canvas>
+      <video id="phParticles" class="ph-particles hidden" muted loop playsinline></video>
+      <div class="ph-cam" id="phCam"><span>вебка</span></div>
+      <div class="ph-blur hidden" id="phBlur"></div>
+      <div class="ph-game" id="phGame"><span>игра</span></div>
+      <video id="phSim" class="ph-sim only-video hidden" muted loop playsinline></video>
+      <div class="ph-safe"><span>текст TikTok</span></div>
+      <div class="ph-video only-video" id="phVideo"><span>видео</span></div>
+      <div class="ph-cap" id="phTop"></div>
+      <div class="ph-img only-video hidden" id="phImg"></div>
+      <div class="ph-cap small only-video" id="phBottom"></div>
+      <div class="ph-pic only-twitch hidden" id="phPic"><img id="phPicImg" alt=""></div>
+      <div class="ph-sub" id="phSub">ВОТ ЭТО <b id="phWord">ПОВОРОТ</b></div>
+      <div class="ph-adback hidden"></div>
+      <div class="ph-ad hidden"><img alt=""><small></small></div>
+    </div>
+    <div class="real-wrap hidden" id="realWrap">
+      <img id="realPreview" class="real-preview" alt="Предпросмотр клипа">
+      <div class="ph-adback hidden"></div>
+      <div class="ph-ad hidden"><img alt=""><small></small></div>
+      <div class="ph-safe"><span>зона текста TikTok</span></div>
+    </div>
+    <div class="live-bar only-twitch" id="liveBar">
+      <button class="icon-btn bordered" id="liveRestart" title="С начала" aria-label="С начала"><i class="ti ti-player-skip-back"></i></button>
+      <button class="icon-btn bordered" id="livePlay" title="Пауза" aria-label="Пауза"><i class="ti ti-player-pause"></i></button>
+      <button class="icon-btn bordered" id="liveSound" title="Звук" aria-label="Звук"><i class="ti ti-volume-off"></i></button>
+    </div>
+    <button class="test-btn" id="testRender"><i class="ti ti-movie"></i>Тест-рендер</button>
+    <div class="lbl side-note" id="previewNote"></div>
+    <video id="liveVideo" class="hidden" muted loop playsinline preload="auto"></video>
+    <video id="phFiller" class="hidden" muted loop playsinline preload="auto"></video>
+    </aside>
+  </div>
+  <footer class="status">
+    <span class="st-watch only-twitch" id="watchStatus"></span>
+    <span class="st-item hidden" id="footQueue"><i class="ti ti-list"></i><span></span></span>
+    <span class="st-sp"></span>
+    <span class="st-item" id="footVer"></span>
+  </footer>
+</div>
+
+<div class="modal hidden" id="camModal">
+  <div class="card modal-card">
+    <div class="row between head">
+      <span class="title" id="camTitle">Где твоя вебка</span>
+      <button class="icon-btn" id="camClose" aria-label="Закрыть"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="cam-wrap" id="camWrap">
+      <div class="cam-loading" id="camLoading"><i class="ti ti-loader-2 spin"></i>Смотрю стрим и ищу вебку, это около минуты</div>
+      <img id="camImg" alt="">
+      <div id="camRect"></div>
+    </div>
+    <div class="lbl cam-hint">Тяни за углы и стороны, чтобы изменить рамку, или за середину, чтобы подвинуть. Чтобы нарисовать заново, протяни мышкой за пределами рамки.</div>
+    <div class="err" id="camErr"></div>
+    <div class="row between cam-actions">
+      <div class="row">
+        <button id="camAuto"><i class="ti ti-wand"></i>Найти автоматически</button>
+        <span class="lbl" id="camAutoNote"></span>
+      </div>
+      <div class="row">
+        <button id="camCancel">Отмена</button>
+        <button class="primary" id="camSave">Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="editModal">
+  <div class="card modal-card edit-card">
+    <div class="row between head">
+      <span class="title">Изменить клип</span>
+      <button class="icon-btn" id="editClose" aria-label="Закрыть"><i class="ti ti-x"></i></button>
+    </div>
+      <div class="ed-player">
+        <div class="ed-screen">
+          <video id="edVideo" preload="auto" playsinline></video>
+          <div class="ed-phone" id="edPhone" title="Так будет выглядеть клип">
+            <canvas id="edCanvas"></canvas>
+            <video id="edFiller" class="hidden" muted loop playsinline preload="auto"></video>
+            <img id="edLayer" alt="">
+            <img id="edStill" alt="Кадр клипа">
+            <div class="ph-safe"><span>зона текста TikTok</span></div>
+            <div class="ed-still-wait" id="edStillWait"><i class="ti ti-loader-2 spin"></i></div>
+          </div>
+          <span class="ed-tag">В рамке — как будет в клипе</span>
+          <div class="ed-loading" id="edLoading"><i class="ti ti-loader-2 spin"></i><span id="edLoadText"></span></div>
+        </div>
+        <div class="ed-bar">
+          <button class="icon-btn" id="edMute" title="Звук" aria-label="Звук"><i class="ti ti-volume"></i></button>
+          <div class="ed-transport">
+            <button class="icon-btn" id="edToStart" title="К началу клипа" aria-label="К началу клипа"><i class="ti ti-player-skip-back"></i></button>
+            <button class="icon-btn ed-play" id="edPlay" title="Смотреть (пробел)" aria-label="Смотреть"><i class="ti ti-player-play"></i></button>
+            <button class="icon-btn" id="edToEnd" title="К концу клипа" aria-label="К концу клипа"><i class="ti ti-player-skip-forward"></i></button>
+          </div>
+          <span class="ed-clock" id="edClock">0:00 / 0:00</span>
+        </div>
+        <div class="ed-track" id="edTrack">
+          <div class="ed-strip" id="edStrip"></div>
+          <div class="ed-old" id="edOld" title="Где клип был раньше"></div>
+          <div class="ed-sel" id="edSel"><div class="ed-h l" data-h="l"><i></i></div><div class="ed-h r" data-h="r"><i></i></div></div>
+          <div class="ed-ad-mark hidden" id="edAdMark" title="Здесь реклама: её можно перетащить"><i class="ti ti-ad-2"></i></div>
+          <div class="ed-head" id="edHead"></div>
+        </div>
+        <div class="ed-times lbl" id="edTimes"></div>
+      </div>
+    <div class="ed-ad hidden" id="edAd">
+      <i class="ti ti-ad-2"></i><span>Реклама в этом клипе</span>
+      <button class="switch" id="edAdSw" role="switch" aria-label="Реклама в этом клипе"></button>
+      <span class="lbl" id="edAdText"></span>
+      <div class="ed-subs-btns">
+        <button class="lay-reset" id="edAdHere" title="Поставить рекламу туда, где стоит плеер"><i class="ti ti-pin"></i>Поставить сюда</button>
+        <button class="lay-reset" id="edAdAuto" title="Программа сама выберет конец фразы"><i class="ti ti-wand"></i>Само</button>
+      </div>
+    </div>
+    <div class="ed-subs" id="edSubs">
+      <div class="row between">
+        <div class="field-lbl">Слова субтитров</div>
+        <div class="ed-subs-btns">
+          <button class="lay-reset" id="edWordAdd" title="Вставить слово туда, где стоит плеер"><i class="ti ti-plus"></i>Добавить слово</button>
+          <button class="lay-reset" id="edWordsReset" disabled><i class="ti ti-restore"></i>Вернуть как было</button>
+        </div>
+      </div>
+      <div class="ed-words" id="edWords"></div>
+      <div class="lbl hint" id="edWordsHint"></div>
+    </div>
+    <div class="ed-below">
+      <div class="ed-texts">
+        <div class="field-lbl">Надпись сверху</div>
+        <textarea id="editTop" rows="2" placeholder="ЗАСТАВИЛ НЕЙРОСЕТЬ СДЕЛАТЬ РЕДУКС"></textarea>
+        <div id="editBottomWrap">
+          <div class="field-lbl">Надпись снизу</div>
+          <textarea id="editBottom" rows="2" placeholder="Полное видео уже на канале: ..."></textarea>
+        </div>
+      </div>
+      <div class="ed-look">
+        <div class="field-lbl">Положение в этом клипе</div>
+        <div id="edLook" class="ed-sliders"></div>
+        <div class="lbl hint" id="edLookHint"></div>
+        <button class="lay-reset" id="edLookReset"><i class="ti ti-restore"></i>Как в настройках</button>
+        <div class="ed-cam hidden" id="edCam">
+          <div class="field-lbl">Вебка в этом клипе</div>
+          <div class="row ed-cam-row">
+            <div class="seg seg-sm" id="edCamPos"><button data-pos="top">Сверху</button><button data-pos="bottom">Снизу</button></div>
+            <button class="small" id="edCamPick" title="Выделить вебку на кадре этого клипа"><i class="ti ti-crop"></i>Где вебка на кадре</button>
+          </div>
+          <div class="ed-sliders">
+            <label class="sl"><span>Высота</span><input type="range" min="19" max="50" step="1" id="edCamH"><b></b></label>
+            <label class="sl"><span>Ширина</span><input type="range" min="50" max="100" step="1" id="edCamW"><b></b></label>
+          </div>
+          <div class="lbl hint" id="edCamHint">Только для этого клипа: остальные клипы и настройки не меняются.</div>
+          <button class="lay-reset" id="edCamReset"><i class="ti ti-restore"></i>Вебка как была</button>
+        </div>
+      </div>
+    </div>
+    <div class="lbl hint" id="editHint"></div>
+    <div class="err" id="editErr"></div>
+    <div class="row end">
+      <button id="editCancel">Отмена</button>
+      <button class="primary" id="editSave">Пересобрать</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="helpModal">
+  <div class="card modal-card help-card">
+    <div class="row between head">
+      <span class="title">Сообщить о проблеме</span>
+      <button class="icon-btn" id="helpClose" aria-label="Закрыть"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="help-step"><b>1</b><div>Собери отчёт: в нём журнал программы и данные о компьютере (процессор, память, версия macOS). Паролей и твоих видео там нет. Файл появится на рабочем столе.
+      <textarea id="helpNote" rows="2" placeholder="Что случилось? Например: нажал «Сделать клипы», дошло до 40% и выдало ошибку"></textarea>
+      <button class="primary" id="helpMake"><i class="ti ti-file-zip"></i>Собрать отчёт</button>
+      <div class="ok" id="helpOk"></div><div class="err" id="helpErr"></div>
+    </div></div>
+    <div class="help-step"><b>2</b><div>Отправь этот файл мне<span id="helpWhere"></span>.
+      <div class="row help-contact hidden" id="helpContact">
+        <button id="helpOpen"><i class="ti ti-brand-telegram"></i><span id="helpLabel"></span></button>
+        <button class="icon-btn bordered" id="helpCopy" title="Скопировать" aria-label="Скопировать контакт"><i class="ti ti-copy"></i></button>
+      </div>
+    </div></div>
+    <div class="lbl help-ver" id="helpVer"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="nameModal">
+  <div class="card modal-card ask-card">
+    <div class="title" id="nameTitle">Название пресета</div>
+    <input type="text" id="nameInput" maxlength="40" placeholder="Например: Evelone">
+    <div class="err" id="nameErr"></div>
+    <div class="row end">
+      <button id="nameNo">Отмена</button>
+      <button class="primary" id="nameYes">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="testModal">
+  <div class="card modal-card test-card">
+    <div class="row between head">
+      <span class="title">Тест-рендер</span>
+      <button class="icon-btn" id="testClose" aria-label="Закрыть"><i class="ti ti-x"></i></button>
+    </div>
+    <div class="test-body">
+      <div class="test-wait" id="testWait"><i class="ti ti-loader-2 spin"></i><span>Собираю 8 секунд клипа с текущими настройками: распознаю речь и монтирую, это 10–40 секунд</span></div>
+      <video id="testVideo" controls playsinline class="hidden"></video>
+    </div>
+    <div class="err" id="testErr"></div>
+    <div class="row end">
+      <button id="testReveal" class="hidden"><i class="ti ti-folder"></i>Показать файл</button>
+      <button class="primary" id="testOk">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="askModal">
+  <div class="card modal-card ask-card">
+    <div class="title" id="askTitle"></div>
+    <div class="ask-text" id="askText"></div>
+    <div class="row end">
+      <button id="askNo">Отмена</button>
+      <button class="primary" id="askYes"></button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+<div class="link-bar hidden" id="linkBar"><i class="ti ti-clipboard"></i><span id="linkText"></span>
+  <button class="small primary" id="linkGo">Нарезать</button><button class="icon-btn" id="linkX" aria-label="Скрыть"><i class="ti ti-x"></i></button></div>
+<div class="modal hidden" id="goriModal"><div class="card modal-card gori-card">
+  <div class="row between head"><span class="title">GORI Studio</span><button class="icon-btn" id="goriClose" aria-label="Закрыть"><i class="ti ti-x"></i></button></div>
+  <iframe id="goriFrame" title="GORI Studio"></iframe></div></div>
+<div class="modal hidden" id="metaModal"><div class="card modal-card ask-card meta-card">
+  <div class="row between head"><span class="title">Для публикации</span><button class="icon-btn" id="metaClose" aria-label="Закрыть"><i class="ti ti-x"></i></button></div>
+  <div id="metaBody"></div>
+  <div class="ok" id="metaOk"></div></div></div>
+<div class="modal hidden" id="plModal"><div class="card modal-card ask-card meta-card">
+  <div class="row between head"><span class="title" id="plTitle">Какие видео нарезать?</span><button class="icon-btn" id="plClose" aria-label="Закрыть"><i class="ti ti-x"></i></button></div>
+  <div class="row"><button class="small" id="plAll">Выбрать все</button><button class="small" id="plNone">Снять все</button></div>
+  <div id="plList" class="pl-list"></div>
+  <div class="err" id="plErr"></div>
+  <div class="row end"><button id="plNo">Отмена</button><button class="primary" id="plGo">Нарезать выбранные</button></div></div></div>
+<script src="mac.js"></script>
+
+</body>
+</html>

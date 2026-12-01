@@ -1,0 +1,365 @@
+"""Источники: определение типа ссылки, загрузка через yt-dlp, локальные файлы, чат Twitch/Kick, статус стрима."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from .. import paths
+
+log = logging.getLogger("klipper.sources")
+
+VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".ts", ".flv", ".wmv", ".mpg", ".mpeg"}
+SUB_EXT = (".srt", ".ass", ".ssa", ".vtt")
+
+PATTERNS = [
+    ("twitch_vod", r"twitch\.tv/(?:videos/|\w+/v/)(\d+)"),
+    ("twitch_clip", r"(?:clips\.twitch\.tv/|twitch\.tv/\w+/clip/)([\w-]+)"),
+    ("twitch_channel", r"twitch\.tv/([A-Za-z0-9_]{2,25})/?(?:\?.*)?$"),
+    ("kick_vod", r"kick\.com/(?:[\w-]+/)?videos?/([\w-]+)"),
+    ("kick_channel", r"kick\.com/([\w-]{2,30})/?(?:\?.*)?$"),
+    ("youtube_playlist", r"youtube\.com/(?:playlist\?list=|@[\w.-]+/videos|channel/[\w-]+/videos|c/[\w-]+/videos)"),
+    ("youtube", r"(?:youtube\.com/(?:watch\?v=|shorts/|live/)|youtu\.be/)([\w-]{6,})"),
+    ("vk", r"(?:vk\.com|vkvideo\.ru|vk\.ru)/(?:video|clip|playlist|video_ext)"),
+    ("rutube", r"rutube\.ru/(?:video|shorts|play/embed)/"),
+    ("tiktok", r"tiktok\.com/"),
+]
+
+
+def classify(text: str) -> dict:
+    t = (text or "").strip().strip('"').strip("'")
+    if not t:
+        return {"kind": "unknown"}
+    if t.startswith("file://"):
+        t = urllib.parse.unquote(t[7:])
+    if t.startswith(("/", "~")):
+        p = Path(t).expanduser()
+        if p.is_dir():
+            vids = sorted(x for x in p.iterdir() if x.suffix.lower() in VIDEO_EXT)
+            return {"kind": "folder", "exists": True, "files": [str(v) for v in vids], "site": ""}
+        return {"kind": "file", "exists": p.is_file(), "site": ""}
+    if not re.match(r"^(https?://)?[\w.-]+\.[a-z]{2,}(/|$)", t, re.I):
+        return {"kind": "unknown"}
+    for kind, rx in PATTERNS:
+        if re.search(rx, t, re.I):
+            site = kind.split("_")[0]
+            if kind.endswith("_channel"):
+                return {"kind": "channel", "site": site}
+            if kind == "youtube_playlist" or "list=" in t and "watch?v=" not in t:
+                return {"kind": "playlist", "site": site}
+            if kind in ("twitch_vod", "kick_vod"):
+                return {"kind": "stream", "site": site}
+            return {"kind": "video", "site": site}
+    return {"kind": "video", "site": "other"}   # всё прочее — пусть пробует yt-dlp
+
+
+def channel_name(text: str) -> str:
+    t = (text or "").strip()
+    m = re.search(r"(?:twitch\.tv|kick\.com)/([A-Za-z0-9_-]{2,30})", t)
+    if m:
+        return m.group(1)
+    return t if re.fullmatch(r"[A-Za-z0-9_]{2,25}", t) else ""
+
+
+def source_key(source: str) -> str:
+    c = classify(source)
+    if c["kind"] in ("file",):
+        p = Path(source).expanduser()
+        try:
+            st = p.stat()
+            return f"file:{p.name}:{st.st_size}"
+        except OSError:
+            return "file:" + str(p)
+    u = source.strip()
+    m = re.search(r"twitch\.tv/videos/(\d+)", u)
+    if m:
+        return "twitch:" + m.group(1)
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|live/)([\w-]{11})", u)
+    if m:
+        return "youtube:" + m.group(1)
+    u = re.sub(r"[?&](t|si|feature|utm_\w+)=[^&]*", "", u)
+    return "url:" + u
+
+
+def label(source: str) -> str:
+    c = classify(source)
+    if c["kind"] in ("file", "folder"):
+        return Path(source).expanduser().name
+    return re.sub(r"^https?://(www\.|m\.)?", "", source.strip())[:80]
+
+
+def slug(text: str) -> str:
+    s = re.sub(r"[^\w\-. ]+", "", text, flags=re.U).strip().replace(" ", "_")
+    return s[:60] or "video"
+
+
+# --- yt-dlp ------------------------------------------------------------------------------------
+class _Quiet:
+    def debug(self, m): log.debug(m)
+    def info(self, m): log.debug(m)
+    def warning(self, m): log.debug(m)
+    def error(self, m): log.info(m)
+
+
+def _ydl_opts(s: dict | None = None, **extra) -> dict:
+    o = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _Quiet(), "socket_timeout": 30, "retries": 5,
+         "fragment_retries": 10, "concurrent_fragment_downloads": 8}
+    browser = (s or {}).get("cookies_browser")
+    if browser:
+        o["cookiesfrombrowser"] = (browser,)
+    o.update(extra)
+    return o
+
+
+def friendly(e: Exception) -> str:
+    t = str(e)
+    tl = t.lower()
+    if "sign in" in tl or "login" in tl or "cookies" in tl:
+        return ("Сайт просит войти. Открой это видео в Safari или Chrome под своим аккаунтом и включи "
+                "в настройках «Брать cookies из браузера»")
+    if "private" in tl or "unavailable" in tl or "removed" in tl or "404" in tl:
+        return "Видео недоступно: оно удалено, скрыто или ссылка неверная"
+    if "geo" in tl or "country" in tl:
+        return "Видео недоступно в твоей стране. Попробуй с VPN"
+    if "timed out" in tl or "connection" in tl or "network" in tl or "resolve" in tl:
+        return "Нет связи с сайтом. Проверь интернет (YouTube у некоторых открывается только с VPN)"
+    if "unsupported url" in tl:
+        return "Этот сайт не поддерживается"
+    return "Не получилось скачать видео: " + re.sub(r"\x1b\[[0-9;]*m", "", t).replace("ERROR: ", "")[:200]
+
+
+def info(url: str, s: dict | None = None) -> dict:
+    import yt_dlp
+    with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True, extract_flat="in_playlist")) as y:
+        return y.extract_info(url, download=False)
+
+
+def playlist(url: str, s: dict | None = None) -> list[dict]:
+    d = info(url, s)
+    out = []
+    for e in d.get("entries") or []:
+        if not e:
+            continue
+        u = e.get("url") or e.get("webpage_url") or ""
+        if u and not u.startswith("http"):
+            u = f"https://www.youtube.com/watch?v={e.get('id')}"
+        out.append({"url": u, "title": e.get("title") or u, "duration": e.get("duration")})
+    return out
+
+
+def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = None, max_height: int = 1080) -> dict:
+    """Скачивает видео в кэш (повторно не качает). -> {path, title, duration, uploader, id, chat}"""
+    import yt_dlp
+    key = hashlib.md5((url + str(section) + str(max_height)).encode()).hexdigest()[:16]
+    folder = paths.DOWNLOADS / key
+    folder.mkdir(parents=True, exist_ok=True)
+    meta_f = folder / "meta.json"
+    if meta_f.exists():
+        meta = json.loads(meta_f.read_text())
+        if Path(meta["path"]).exists():
+            return meta
+
+    def hook(d):
+        if ctx is None:
+            return
+        if d.get("status") == "downloading":
+            tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            frac = (d.get("downloaded_bytes", 0) / tot) if tot else None
+            ctx.progress("Скачиваю видео", None if frac is None else min(0.99, frac) * 0.3)
+
+    opts = _ydl_opts(s, outtmpl=str(folder / "video.%(ext)s"), progress_hooks=[hook],
+                     format=f"bv*[height<={max_height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={max_height}]+ba/"
+                            f"b[height<={max_height}]/b",
+                     merge_output_format="mp4", writesubtitles=False)
+    if section:
+        from yt_dlp.utils import download_range_func
+        opts["download_ranges"] = download_range_func(None, [section])
+        opts["force_keyframes_at_cuts"] = False
+    try:
+        with yt_dlp.YoutubeDL(opts) as y:
+            d = y.extract_info(url, download=True)
+    except Exception as e:  # noqa: BLE001
+        from ..jobs import UserError
+        raise UserError(friendly(e)) from e
+    files = [p for p in folder.glob("video.*") if p.suffix not in (".part", ".ytdl", ".json")]
+    if not files:
+        from ..jobs import UserError
+        raise UserError("Видео не скачалось: сайт ничего не отдал")
+    meta = {"path": str(files[0]), "title": d.get("title") or "video", "duration": d.get("duration"),
+            "uploader": d.get("uploader") or d.get("channel") or "", "id": d.get("id"),
+            "extractor": (d.get("extractor_key") or "").lower(), "webpage_url": d.get("webpage_url") or url,
+            "upload_date": d.get("upload_date") or ""}
+    meta_f.write_text(json.dumps(meta, ensure_ascii=False))
+    return meta
+
+
+def quick_duration(source: str) -> float | None:
+    c = classify(source)
+    if c["kind"] == "file" and c.get("exists"):
+        from . import media
+        return media.duration(Path(source).expanduser())
+    if c["kind"] in ("video", "stream"):
+        try:
+            return float(info(source).get("duration") or 0) or None
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def side_subtitles(video: Path) -> Path | None:
+    for ext in SUB_EXT:
+        for cand in (video.with_suffix(ext), *video.parent.glob(video.stem + ".*" + ext)):
+            if cand.exists():
+                return cand
+    return None
+
+
+# --- Twitch: чат записи, статус канала ---------------------------------------------------------
+GQL = "https://gql.twitch.tv/gql"
+CLIENT_ID = "kimne78kifqshvvlihayc2r00tttgo"   # публичный id веб-плеера Twitch, как у любого зрителя
+
+
+def _gql(body, tries: int = 3) -> dict | list:
+    import requests
+    last = None
+    for i in range(tries):
+        try:
+            r = requests.post(GQL, data=json.dumps(body), timeout=(10, 30),
+                              headers={"Client-ID": CLIENT_ID, "Content-Type": "text/plain;charset=UTF-8",
+                                       "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
+            return r.json()
+        except Exception as e:  # noqa: BLE001
+            last = e
+            time.sleep(1 + i * 2)
+    raise last
+
+
+def twitch_chat(vod_id: str, duration: float, ctx=None) -> list[float]:
+    """Времена (сек) сообщений чата записи. Пусто, если Twitch не отдал — нарезка идёт без чата."""
+    cache = paths.CACHE / f"chat_twitch_{vod_id}.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    times: list[float] = []
+    cursor = None
+    offset = 0
+    try:
+        for _ in range(20000):
+            v = {"videoID": vod_id}
+            if cursor:
+                v["cursor"] = cursor
+            else:
+                v["contentOffsetSeconds"] = offset
+            body = {"operationName": "VideoCommentsByOffsetOrCursor", "variables": v,
+                    "extensions": {"persistedQuery": {"version": 1, "sha256Hash":
+                                   "b70a3591ff0f4e0313d126c6a1502d79a1c02baebb288227c582044aa76adf6a"}}}
+            d = _gql(body)
+            d = d[0] if isinstance(d, list) else d
+            if d.get("errors"):
+                break
+            com = (((d.get("data") or {}).get("video") or {}).get("comments")) or {}
+            edges = com.get("edges") or []
+            for e in edges:
+                t = (e.get("node") or {}).get("contentOffsetSeconds")
+                if t is not None:
+                    times.append(float(t))
+            if ctx and duration and times:
+                ctx.progress("Читаю чат стрима", 0.3 + 0.1 * min(1.0, times[-1] / duration))
+            if not com.get("pageInfo", {}).get("hasNextPage") or not edges:
+                break
+            cursor = edges[-1].get("cursor")
+            if not cursor:
+                break
+    except Exception as e:  # noqa: BLE001
+        log.info("twitch chat unavailable: %s", e)
+    if times:
+        cache.write_text(json.dumps(times))
+    return times
+
+
+def live_status(channel: str) -> dict:
+    ch = channel_name(channel) or channel
+    gql_ok = False
+    try:
+        q = {"query": 'query{user(login:"%s"){stream{id type viewersCount}}}' % ch}
+        d = _gql(q)
+        if isinstance(d, dict) and "data" in d and not d.get("errors"):
+            gql_ok = True
+            if ((d.get("data") or {}).get("user") or {}).get("stream"):
+                return {"live": True, "site": "twitch"}
+    except Exception:  # noqa: BLE001
+        pass
+    if not gql_ok:      # Twitch не пустил в GQL — спрашиваем как плеер, через yt-dlp
+        try:
+            import yt_dlp
+            with yt_dlp.YoutubeDL(_ydl_opts(None, skip_download=True)) as y:
+                d = y.extract_info(f"https://www.twitch.tv/{ch}", download=False)
+            if d and d.get("is_live"):
+                return {"live": True, "site": "twitch"}
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        req = urllib.request.Request(f"https://kick.com/api/v2/channels/{ch}",
+                                     headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read())
+        if d.get("livestream"):
+            return {"live": True, "site": "kick"}
+    except Exception:  # noqa: BLE001
+        pass
+    return {"live": False}
+
+
+def latest_vod(channel: str) -> str | None:
+    ch = channel_name(channel) or channel
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL(_ydl_opts(None, extract_flat="in_playlist", playlistend=1, skip_download=True)) as y:
+            d = y.extract_info(f"https://www.twitch.tv/{ch}/videos?filter=archives&sort=time", download=False)
+        ents = [e for e in (d.get("entries") or []) if e]
+        if ents:
+            vid = str(ents[0].get("id") or "").lstrip("v")
+            if vid:
+                return f"https://www.twitch.tv/videos/{vid}"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        req = urllib.request.Request(f"https://kick.com/api/v2/channels/{ch}/videos",
+                                     headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            vids = json.loads(r.read())
+        if vids:
+            uuid_ = (vids[0].get("video") or {}).get("uuid")
+            if uuid_:
+                return f"https://kick.com/{ch}/videos/{uuid_}"
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def moment_link(meta: dict, t: float) -> tuple[str, str]:
+    """Ссылка на момент в исходнике и сайт для иконки."""
+    u = meta.get("webpage_url") or ""
+    t = int(t)
+    if "twitch.tv" in u:
+        return f"{u.split('?')[0]}?t={t // 3600}h{t % 3600 // 60}m{t % 60}s", "twitch"
+    if "youtube.com" in u or "youtu.be" in u:
+        return f"{u.split('&t=')[0]}{'&' if '?' in u else '?'}t={t}s", "youtube"
+    if "vk" in u:
+        return u, "vk"
+    if "kick.com" in u:
+        return u, "kick"
+    return "", ""
+
+
+def run(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def now() -> float:
+    return time.time()

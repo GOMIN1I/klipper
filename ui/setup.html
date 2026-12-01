@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Клиппер — первый запуск</title>
+<link rel="stylesheet" href="vendor/tabler-icons.min.css">
+<style>
+  /* First-run setup window (build/setup_deps.py run_window): same graphite + "peak" pink as the app. */
+  :root { --bg: #141418; --card: #1c1c22; --soft: #26262d; --line: rgba(255,255,255,.08);
+          --text: #ececf0; --text2: #a3a3ad; --muted: #6b6b75; --accent: #FF3D71; --ok: #8cc95a; --danger: #ff8a8a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font: 14px/1.5 "Segoe UI", system-ui, sans-serif; user-select: none; overflow: hidden; }
+  .wrap { padding: 26px 30px 22px; display: flex; flex-direction: column; height: 100%; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { width: 40px; height: 40px; }
+  .brand b { font-size: 20px; font-weight: 600; }
+  .lead { color: var(--text2); margin: 14px 0 18px; font-size: 13.5px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .pct-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .pct { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eta { color: var(--text2); font-size: 13px; text-align: right; }
+  .bar { height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; margin: 8px 0 8px; }
+  .bar div { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .4s ease; }
+  .detail { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12.5px;
+            min-height: 19px; font-variant-numeric: tabular-nums; }
+  .detail span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+  .steps { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .steps li { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .steps li i { font-size: 18px; width: 20px; text-align: center; }
+  .steps li.now { color: var(--text); }
+  .steps li.now i { color: var(--accent); }
+  .steps li.done { color: var(--text2); }
+  .steps li.done i { color: var(--ok); }
+  .spin { animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .foot { margin-top: auto; color: var(--muted); font-size: 12.5px; padding-top: 14px; }
+  .note { color: var(--text2); font-size: 12.5px; margin-top: 10px; }
+  .error { display: none; }
+  .failed .error { display: block; }
+  .failed .progress-part { display: none; }
+  .error .msg { color: var(--danger); font-size: 14px; display: flex; gap: 10px; }
+  .error .msg i { font-size: 20px; }
+  details { margin-top: 12px; color: var(--muted); font-size: 12px; }
+  summary { cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-all; max-height: 110px; overflow: auto; background: var(--soft);
+        padding: 8px 10px; border-radius: 8px; margin: 8px 0 0; font-size: 11px; user-select: text; }
+  .btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+  button { font: inherit; border-radius: 8px; padding: 8px 16px; cursor: pointer; border: 1px solid var(--line);
+           background: var(--soft); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:hover { filter: brightness(1.1); }
+  .finished .pct { color: var(--ok); }
+  /* «Куда установить»: shown once, on a first real install with more than one disk */
+  .choose { display: none; }
+  .choosing .choose { display: block; }
+  .choosing .progress-part, .choosing .steps, .choosing .lead, .choosing .foot { display: none; }
+  .choosing .card { margin-top: 18px; }
+  .choose h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .choose .sub { color: var(--text2); font-size: 12.5px; margin-bottom: 12px; }
+  .disks { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow: auto; }
+  .disk { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+          border: 1px solid var(--line); background: var(--soft); text-align: left; width: 100%; }
+  .disk i { font-size: 22px; color: var(--text2); }
+  .disk .nm { font-weight: 600; }
+  .disk .fr { color: var(--text2); font-size: 12.5px; }
+  .disk .tag { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .disk.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .disk.sel i { color: var(--accent); }
+  .disk:disabled { opacity: .45; cursor: default; filter: none; }
+  .disk .meter { height: 4px; border-radius: 2px; background: rgba(255,255,255,.08); margin-top: 5px; width: 180px; overflow: hidden; }
+  .disk .meter div { height: 100%; background: var(--text2); }
+  .where { color: var(--text2); font-size: 12.5px; margin-top: 12px; min-height: 38px; }
+  .where b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <div class="brand"><img src="logo.svg" alt=""><b>Подготовка Клиппера</b></div>
+  <div class="lead" id="lead">Один раз скачиваю библиотеки и нейросети, которые режут клипы: это 2–5 ГБ
+    (больше всего с видеокартой NVIDIA) и 5–30 минут, смотря какой интернет. Окно можно свернуть: когда всё будет готово, Клиппер откроется сам.</div>
+
+  <div class="card">
+    <div class="choose">
+      <h3>На какой диск установить?</h3>
+      <div class="sub">Туда лягут программа, библиотеки и нейросети. Клипы сохраняются отдельно, папку для них можно выбрать в настройках.</div>
+      <div class="disks" id="disks"></div>
+      <div class="where" id="where"></div>
+      <div class="btns"><button class="primary" id="go">Установить</button></div>
+    </div>
+    <div class="progress-part">
+      <div class="pct-row"><span class="pct" id="pct">0%</span><span class="eta" id="eta">Начинаю…</span></div>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="detail"><span id="detail"></span><span id="item"></span></div>
+    </div>
+    <div class="error">
+      <div class="msg"><i class="ti ti-alert-triangle"></i><span id="errText"></span></div>
+      <details><summary>Подробности для того, кто дал тебе программу</summary><pre id="errDetails"></pre></details>
+      <div class="btns">
+        <button id="log">Открыть журнал</button>
+        <button id="quit">Закрыть</button>
+        <button class="primary" id="retry">Повторить</button>
+      </div>
+    </div>
+    <ul class="steps" id="steps"></ul>
+    <div class="note" id="note"></div>
+  </div>
+
+  <div class="foot" id="foot">Если интернет оборвётся или окно закроется, просто запусти Клиппер снова: скачивание продолжится с того же места.</div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let api = null;
+const MOVE = location.search.includes("move");
+if (MOVE) {
+  document.querySelector(".brand b").textContent = "Перенос Клиппера";
+  $("lead").textContent = "Копирую программу и нейросети на другой диск. Настройки, ключ и клипы останутся как были. Когда всё будет готово, Клиппер откроется сам.";
+  $("foot").textContent = "Если окно закроется, ничего не пропадёт: Клиппер останется на старом месте, перенос можно повторить в настройках.";
+}
+const gb = (n) => (n / 1e9).toFixed(n < 1e10 ? 1 : 0).replace(".", ",") + " ГБ";
+let chosen = null, disks = [];
+
+function drawDisks() {
+  $("disks").innerHTML = disks.map((d) => {
+    const used = d.total ? (1 - d.free / d.total) * 100 : 0;
+    const tags = [d.here ? "программа сейчас здесь" : "", d.system ? "системный" : ""].filter(Boolean).join(" · ");
+    return `<button class="disk ${d.disk === chosen ? "sel" : ""}" data-d="${d.disk}" ${d.ok ? "" : "disabled"}>
+      <i class="ti ti-device-sd-card"></i>
+      <span><span class="nm">Диск ${d.disk}${d.label ? " · " + d.label.replace(/</g, "&lt;") : ""}</span><br>
+      <span class="fr">свободно ${gb(d.free)} из ${gb(d.total)}${d.ok ? "" : " · мало места, нужно " + gb(d.need)}</span>
+      <div class="meter"><div style="width:${used.toFixed(0)}%"></div></div></span>
+      <span class="tag">${tags}</span></button>`;
+  }).join("");
+  const d = disks.find((x) => x.disk === chosen);
+  $("where").innerHTML = !d ? "Ни на одном диске не хватает места: освободи место и перезапусти Клиппер."
+    : `Понадобится около <b>${gb(d.need)}</b>. ` + (d.here ? "Программа останется в своей папке."
+    : `Программа переедет в <b>${d.program.replace(/</g, "&lt;")}</b>, на рабочем столе появится ярлык.`);
+  $("go").disabled = !d;
+  document.querySelectorAll(".disk").forEach((b) => b.onclick = () => { chosen = b.dataset.d; drawDisks(); });
+}
+
+const ICONS = { done: "ti-circle-check-filled", now: "ti-loader-2 spin", wait: "ti-circle" };
+
+function timeLeft(sec) {
+  if (sec == null || !isFinite(sec)) return "";
+  if (sec < 60) return "осталось меньше минуты";
+  const m = Math.round(sec / 60);
+  return m < 60 ? `осталось ≈ ${m} мин` : `осталось ≈ ${Math.floor(m / 60)} ч ${m % 60} мин`;
+}
+
+function drawSteps(steps, current, finished) {
+  $("steps").innerHTML = steps.map((s, i) => {
+    const st = finished || i < current ? "done" : i === current ? "now" : "wait";
+    return `<li class="${st}"><i class="ti ${ICONS[st]}"></i>${s}</li>`;
+  }).join("");
+}
+
+window.Setup = {
+  steps: [],
+  on(e) {
+    if (e.kind === "choose") {
+      disks = e.disks; chosen = e.default;
+      document.body.classList.add("choosing");
+      drawDisks();
+    } else if (e.kind === "progress") {
+      document.body.classList.remove("failed", "choosing");
+      this.steps = e.steps;
+      const pct = Math.floor(e.overall * 100);
+      $("pct").textContent = pct + "%";
+      $("bar").style.width = (e.overall * 100).toFixed(1) + "%";
+      $("eta").textContent = timeLeft(e.eta) || e.steps[e.step] + "…";
+      $("detail").textContent = e.detail || "";
+      $("item").textContent = e.item || "";
+      drawSteps(e.steps, e.step, false);
+    } else if (e.kind === "note") {
+      $("note").textContent = e.text;
+    } else if (e.kind === "done") {
+      $("wrap").classList.add("finished");
+      $("pct").textContent = "100%";
+      $("bar").style.width = "100%";
+      $("eta").textContent = e.text || "Готово! Открываю Клиппер…";
+      $("detail").textContent = ""; $("item").textContent = "";
+      drawSteps(this.steps, this.steps.length, true);
+    } else if (e.kind === "error") {
+      document.body.classList.add("failed");
+      $("errText").textContent = e.text;
+      $("errDetails").textContent = e.details || "";
+      document.querySelector("details").classList.toggle("hidden", !e.details);
+    }
+  },
+};
+
+$("retry").onclick = () => { document.body.classList.remove("failed"); $("eta").textContent = "Начинаю заново…"; api.retry(); };
+$("go").onclick = () => { if (!chosen) return; document.body.classList.remove("choosing"); $("eta").textContent = "Начинаю…"; api.choose(chosen); };
+$("quit").onclick = () => api.quit();
+$("log").onclick = () => api.open_log();
+window.addEventListener("pywebviewready", () => { api = window.pywebview.api; });
+</script>
+</body>
+</html>

@@ -1,0 +1,562 @@
+"""Api для ui/app.js (window.pywebview.api.*). Имена и смысл — как у оригинала.
+Ни один метод не бросает исключение наружу: ошибки — {"error": "понятный текст"}."""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import functools
+import json
+import logging
+import shutil
+import time
+import uuid
+import zipfile
+from pathlib import Path
+
+from . import assets, events, jobs, osutil, paths, server, settings as st
+from .store import get as store
+
+log = logging.getLogger("klipper.api")
+
+IMAGE_TYPES = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm"]
+VIDEO_TYPES = ["mp4", "mkv", "mov", "avi", "webm", "m4v", "ts", "flv", "wmv"]
+
+
+def safe(fn):
+    @functools.wraps(fn)
+    def wrap(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except Exception as e:  # noqa: BLE001
+            log.exception("api.%s", fn.__name__)
+            return {"error": f"Что-то пошло не так: {e}"}
+    return wrap
+
+
+def data_url(path: str | Path, mime: str = "image/jpeg") -> str:
+    return f"data:{mime};base64," + base64.b64encode(Path(path).read_bytes()).decode()
+
+
+def clip_for_ui(c: dict) -> dict:
+    out = dict(c)
+    th = Path(c.get("thumb") or "")
+    out["thumb"] = f"{server.media_url(th)}&v={int(th.stat().st_mtime)}" if c.get("thumb") and th.exists() else ""
+    out.setdefault("editable", True)
+    return out
+
+
+def last_for_ui(cut: dict | None) -> dict | None:
+    if not cut:
+        return None
+    clips = [clip_for_ui(c) for c in cut["clips"] if Path(c.get("file", "")).exists()]
+    return {"folder": cut["folder"], "title": cut["title"], "clips": clips}
+
+
+class Api:
+    # --- старт и настройки -------------------------------------------------------------------
+    @safe
+    def init(self):
+        s = store().settings()
+        last = store().cuts(s["mode"] if s["mode"] in ("twitch", "video") else "twitch", 1)
+        q = jobs.runner().state()
+        return {
+            "settings": s, "autostart": osutil.autostart(), "fonts": self._fonts(), "size_range": assets.SIZE_RANGE,
+            "presets": self._presets(s), "anims": assets.ANIMS, "particles": assets.PARTICLES, "sims": assets.SIMS,
+            "palettes": assets.PALETTES, "live": self._live(), "watch": jobs.watch_status(),
+            "queue": {"items": q["items"]}, "busy_mode": q["busy_mode"], "last": last_for_ui(last[0] if last else None),
+        }
+
+    def _fonts(self):
+        return [{k: v for k, v in f.items() if k != "path"} for f in assets.fonts()]
+
+    @safe
+    def save_settings(self, patch):
+        old = store().settings()
+        s = store().save_settings(patch or {})
+        if "watch" in (patch or {}) or "watch_more" in (patch or {}):
+            jobs.watcher_kick()
+        if s.get("gori_on") and not old.get("gori_on"):
+            jobs.gori_flush_soon()
+        return {"settings": s, "presets": self._presets(s)}
+
+    @safe
+    def last_results(self, mode):
+        cuts = store().cuts(mode, 1)
+        return {"busy_mode": jobs.runner().state()["busy_mode"], "last": last_for_ui(cuts[0] if cuts else None)}
+
+    @safe
+    def history(self, mode):
+        items = []
+        for c in store().cuts(mode, 30):
+            n = sum(1 for x in c["clips"] if Path(x.get("file", "")).exists())
+            if not n:
+                continue
+            items.append({"folder": c["folder"], "title": c["title"], "count": n,
+                          "date": dt.datetime.fromtimestamp(c["created"]).strftime("%d.%m %H:%M")})
+        return {"items": items}
+
+    @safe
+    def open_results(self, folder):
+        cut = store().cut(folder)
+        if not cut:
+            return {"error": "Эта нарезка не найдена"}
+        last = last_for_ui(cut)
+        if not last["clips"]:
+            return {"error": "Клипов этой нарезки больше нет на диске"}
+        return {"last": last}
+
+    # --- нарезка -----------------------------------------------------------------------------
+    @safe
+    def start(self, source, mode, replace_ok=False, span=None):
+        return jobs.runner().start(source, mode, bool(replace_ok), span)
+
+    @safe
+    def stop(self):
+        jobs.runner().stop()
+        return {}
+
+    @safe
+    def remove_queued(self, qid):
+        return jobs.runner().remove(qid)
+
+    @safe
+    def parts_info(self, source, span=None):
+        from .engine import sources
+        info = sources.quick_duration(source)
+        if not info:
+            return {"none": True}
+        s = store().settings()
+        dur = info
+        rng = False
+        if span and isinstance(span, (list, tuple)):
+            a, b = span[0] or 0, span[1] or dur
+            dur, rng = max(0, min(b, dur) - a), True
+        from .engine import scoring
+        parts = scoring.split_parts(0, dur, s)
+        length = int(round(sum(b - a for a, b in parts) / max(1, len(parts))))
+        return {"duration": int(dur), "parts": len(parts), "length": length, "range": rng}
+
+    # --- файлы и папки -----------------------------------------------------------------------
+    @safe
+    def open_output(self, folder=None, mode="twitch"):
+        s = store().settings()
+        p = folder if folder and Path(folder).exists() else s[st.tab_key(mode, "output_dir")]
+        Path(p).mkdir(parents=True, exist_ok=True)
+        osutil.open_path(p)
+        return {}
+
+    @safe
+    def open_path(self, p):
+        if p and Path(p).exists():
+            osutil.open_path(p)
+        return {}
+
+    @safe
+    def open_url(self, u):
+        osutil.open_url(u or "")
+        return {}
+
+    @safe
+    def reveal(self, p):
+        osutil.reveal(p or "")
+        return {}
+
+    def pick_file(self):
+        return osutil.pick_file(VIDEO_TYPES, str(paths.MOVIES.parent))
+
+    def pick_folder(self, mode="twitch"):
+        return osutil.pick_folder(str(paths.MOVIES))
+
+    def pick_image(self):
+        return osutil.pick_file(IMAGE_TYPES, str(Path.home() / "Pictures"))
+
+    def pick_video(self):
+        return osutil.pick_file(VIDEO_TYPES + ["gif"], str(paths.MOVIES.parent))
+
+    @safe
+    def copy_text(self, text):
+        return {} if osutil.clipboard_set(text or "") else {"error": "Не получилось скопировать"}
+
+    @safe
+    def delete_clip(self, file):
+        hit = store().find_clip(file)
+        if Path(file).exists() and not osutil.trash(file):
+            return {"error": "Не получилось переместить файл в Корзину"}
+        if hit:
+            cut, clip = hit
+            cut["clips"] = [c for c in cut["clips"] if c.get("file") != file]
+            store().set_clips(cut["folder"], cut["clips"])
+            store().add_used(cut["source_key"], clip.get("start", 0), clip.get("end", 0))
+        return {}
+
+    # --- превью и рендер ---------------------------------------------------------------------
+    @safe
+    def test_render(self, mode, source=""):
+        from .engine import pipeline
+        return pipeline.test_render(mode, source)
+
+    @safe
+    def preview(self, source):
+        from .engine import pipeline
+        return pipeline.preview_frame(source)
+
+    @safe
+    def preview_geo(self, patch):
+        from .engine import layout
+        s = {**store().settings(), **st.clean_patch(patch or {})}
+        return layout.preview_geo(s)
+
+    def _live(self):
+        p = paths.CACHE / "live.mp4"
+        if p.exists():
+            from .engine import media
+            w, h, d = media.probe_video(p)
+            return {"url": server.media_url(p), "w": w, "h": h, "duration": d}
+        return None
+
+    @safe
+    def live_preview(self):
+        return {"live": self._live()}
+
+    @safe
+    def frame_layout(self, patch):
+        from .engine import layout
+        s = {**store().settings(), **st.clean_patch(patch or {})}
+        return layout.frame_layout(s, (patch or {}).get("_source") or "")
+
+    @safe
+    def stream_frame(self):
+        p = paths.CACHE / "stream_frame.jpg"
+        return {"img": data_url(p)} if p.exists() else {}
+
+    @safe
+    def facecam_frame(self, source, find=True):
+        from .engine import pipeline
+        return pipeline.facecam_frame(source, find)
+
+    @safe
+    def save_facecam(self, rect):
+        r = {k: float(rect[k]) for k in ("x", "y", "w", "h")}
+        s = store().save_settings({"facecam": r, "facecam_set": True})
+        return {"settings": s}
+
+    @safe
+    def blur_frame(self, key):
+        from .engine import pipeline
+        return pipeline.blur_frame(key, find=False)
+
+    @safe
+    def blur_find(self, key):
+        from .engine import pipeline
+        return pipeline.blur_frame(key, find=True)
+
+    @safe
+    def save_blur(self, key, areas):
+        s = store().settings()
+        b = dict(s.get("blur_areas") or {})
+        clean = [[round(float(v), 4) for v in a[:4]] for a in (areas or []) if len(a) >= 4]
+        if clean:
+            b[key or "*"] = clean
+        else:
+            b.pop(key or "*", None)
+        return {"settings": store().save_settings({"blur_areas": b})}
+
+    # --- редактор клипа ----------------------------------------------------------------------
+    @safe
+    def edit_open(self, file, mode):
+        from .engine import editor
+        return editor.open_clip(file)
+
+    @safe
+    def edit_frame(self, file, t):
+        from .engine import editor
+        return editor.frame(file, float(t))
+
+    @safe
+    def edit_still(self, file, mode, look, t, top, bottom, words, cam):
+        from .engine import editor
+        return editor.still(file, mode, look or {}, float(t), top or "", bottom or "", words, cam)
+
+    @safe
+    def edit_words(self, file):
+        from .engine import editor
+        return editor.words(file)
+
+    @safe
+    def edit_ad(self, file, mode, s, e, words):
+        return {"none": True}
+
+    @safe
+    def rerender(self, file, top, bottom, mode, s=None, e=None, look=None, words=None, ad=None, cam=None):
+        from .engine import editor
+        return editor.rerender(file, top or "", bottom or "", mode, s, e, look, words, cam)
+
+    # --- пресеты и каналы --------------------------------------------------------------------
+    def _presets(self, s=None):
+        from . import presets
+        return presets.state(s or store().settings())
+
+    @safe
+    def preset_new(self, name):
+        from . import presets
+        return presets.new(name)
+
+    @safe
+    def preset_save(self, pid):
+        from . import presets
+        return presets.save(pid)
+
+    @safe
+    def preset_rename(self, pid, name):
+        from . import presets
+        return presets.rename(pid, name)
+
+    @safe
+    def preset_delete(self, pid):
+        from . import presets
+        return presets.delete(pid)
+
+    @safe
+    def preset_apply(self, pid):
+        from . import presets
+        return presets.apply(pid)
+
+    @safe
+    def channel_preset(self, channel, pid):
+        s = store().settings()
+        cp = dict(s.get("channel_presets") or {})
+        if pid:
+            cp[channel.lower()] = pid
+        else:
+            cp.pop(channel.lower(), None)
+        s = store().save_settings({"channel_presets": cp})
+        return {"settings": s, "presets": self._presets(s)}
+
+    @safe
+    def add_channel(self, text):
+        from .engine import sources
+        name = sources.channel_name(text or "")
+        if not name:
+            return {"error": "Вставь ссылку на канал, например twitch.tv/ник или kick.com/ник"}
+        s = store().settings()
+        more = list(s.get("watch_more") or [])
+        if name.lower() in [m.lower() for m in more] or name.lower() == (s.get("channel") or "").lower():
+            return {"error": "Этот канал уже есть"}
+        more.append(name)
+        s = store().save_settings({"watch_more": more})
+        jobs.watcher_kick()
+        return {"settings": s, "presets": self._presets(s)}
+
+    @safe
+    def remove_channel(self, name):
+        s = store().settings()
+        more = [m for m in (s.get("watch_more") or []) if m.lower() != (name or "").lower()]
+        s = store().save_settings({"watch_more": more})
+        return {"settings": s, "presets": self._presets(s)}
+
+    # --- шрифты ------------------------------------------------------------------------------
+    @safe
+    def add_font(self):
+        f = osutil.pick_file(["ttf", "otf"])
+        if not f:
+            return {"none": True}
+        r = assets.add_font(f)
+        if r.get("error"):
+            return r
+        return {"fonts": self._fonts()}
+
+    @safe
+    def remove_font(self, fid):
+        for f in assets.fonts():
+            if f["id"] == fid and f["user"]:
+                Path(f["path"]).unlink(missing_ok=True)
+        s = store().settings()
+        patch = {k: "montserrat" for k in ("sub_font", "v_sub_font", "title_font", "v_title_font") if s.get(k) == fid}
+        s = store().save_settings(patch) if patch else s
+        return {"settings": s, "fonts": self._fonts()}
+
+    # --- анимации, картинки, реклама ---------------------------------------------------------
+    @safe
+    def anim_thumbs(self):
+        from .engine import anims
+        return anims.thumbs()
+
+    @safe
+    def anim_url(self, anim, mode="twitch", small=False):
+        from .engine import anims
+        s = st.tab_view(store().settings(), mode)
+        p = anims.sample(anim, s, small=bool(small))
+        return {"url": server.media_url(p)} if p else {}
+
+    @safe
+    def particles_url(self, pid):
+        from .engine import anims
+        p = anims.particles_sample(pid)
+        return {"url": server.media_url(p)} if p else {}
+
+    @safe
+    def image_thumb(self, path):
+        from .engine import media
+        p = media.thumb_of(path)
+        return {"img": data_url(p)} if p else {}
+
+    @safe
+    def free_picture(self, patch):
+        from .engine import media
+        w, h = media.media_size(patch.get("image", ""))
+        if not w:
+            return {"error": "Не читается"}
+        return {"box": [0, 0, w, h]}
+
+    @safe
+    def ad_info(self, mode):
+        from .engine import media
+        s = st.tab_view(store().settings(), mode)
+        f = s.get("ad_file")
+        if not f or not Path(f).exists():
+            return {"error": "Файл рекламы не найден", "kind": "still", "length": 0}
+        kind = media.media_kind(f)
+        if kind == "still":
+            return {"kind": "still", "length": float(s["ad_seconds"]), "sound": False}
+        dur = media.duration(f) / max(1.0, float(s["ad_speed"]))
+        return {"kind": kind, "length": round(min(dur, 15), 1), "cut": dur > 15, "long": dur > 4,
+                "sound": kind == "video" and media.has_audio(f)}
+
+    # --- программа ---------------------------------------------------------------------------
+    @safe
+    def storage_info(self):
+        def size(p: Path) -> int:
+            return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.exists() else 0
+        return {"program": str(paths.ROOT), "program_size": size(paths.ROOT / ".venv") + size(paths.ROOT / "klipper"),
+                "data": str(paths.DATA), "data_size": size(paths.DATA), "disks": []}
+
+    @safe
+    def move_storage(self, disk):
+        return {"error": "На Mac данные лежат в ~/Library/Application Support/Klipper. Переносить не нужно."}
+
+    @safe
+    def set_autostart(self, on):
+        return {"autostart": osutil.set_autostart(bool(on))}
+
+    @safe
+    def support_info(self):
+        return {"version": paths.VERSION, "contact": {}}
+
+    @safe
+    def make_report(self, note=""):
+        name = f"Клиппер-отчёт-{dt.datetime.now():%Y%m%d-%H%M}.zip"
+        out = Path.home() / "Desktop" / name
+        s = store().settings()
+        info = {"version": paths.VERSION, "note": note, "system": osutil.system_info(),
+                "ffmpeg": paths.FFMPEG, "settings": {k: v for k, v in s.items() if "key" not in k}}
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            if paths.LOG_FILE.exists():
+                z.write(paths.LOG_FILE, "log.txt")
+            z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=2))
+        osutil.reveal(str(out))
+        return {"name": name}
+
+    @safe
+    def update_info(self):
+        return {"enabled": False, "version": paths.VERSION, "auto": False, "upd": {"state": "idle"}}
+
+    @safe
+    def update_check(self):
+        return {"error": "Mac-версия обновляется заменой папки программы"}
+
+    @safe
+    def update_restart(self):
+        return {"error": "Обновление недоступно"}
+
+    # --- новое: GORI, кино, буфер ------------------------------------------------------------
+    @safe
+    def platform(self):
+        from . import PLATFORM
+        from .engine.pipeline import gori_available
+        return {"platform": PLATFORM, "gori": gori_available(), "version": paths.VERSION}
+
+    @safe
+    def gori_status(self):
+        try:
+            from .integrations import gori
+        except ImportError:
+            return {"online": False, "queued": 0, "disabled": True}
+        return gori.status()
+
+    @safe
+    def gori_channels(self):
+        try:
+            from .integrations import gori
+        except ImportError:
+            return {"brands": [], "channels": []}
+        return gori.channels()
+
+    @safe
+    def gori_send(self, file):
+        try:
+            from .integrations import gori
+        except ImportError:
+            return {"error": "GORI Studio есть только в версии для Mac"}
+        return gori.send_clip_file(file)
+
+    @safe
+    def gori_flush(self):
+        jobs.gori_flush_soon()
+        return {}
+
+    @safe
+    def model_ready(self, name):
+        from .engine import transcribe
+        return {"ready": transcribe.model_present(name)}
+
+    @safe
+    def set_claude_key(self, key):
+        key = (key or "").strip()
+        if key and not key.startswith("sk-ant-"):
+            return {"error": "Это не похоже на ключ Anthropic API (он начинается с sk-ant-)"}
+        if key:
+            ok = osutil.keychain_set("anthropic", key)
+            return {"has": ok} if ok else {"error": "Не получилось сохранить в Связку ключей"}
+        osutil.keychain_delete("anthropic")
+        return {"has": False}
+
+    @safe
+    def claude_key_state(self):
+        return {"has": bool(osutil.keychain_get("anthropic"))}
+
+    @safe
+    def clip_meta(self, file):
+        hit = store().find_clip(file)
+        return {"meta": (hit[1].get("meta") if hit else None) or {}}
+
+    @safe
+    def source_kind(self, text):
+        from .engine import sources
+        return sources.classify(text or "")
+
+    @safe
+    def playlist_items(self, url):
+        from .engine import sources
+        return {"items": sources.playlist(url)}
+
+    @safe
+    def clipboard_link(self):
+        from .engine import sources
+        t = osutil.clipboard_get().strip()
+        k = sources.classify(t)
+        return {"link": t, **k} if k.get("kind") not in (None, "unknown", "file") and t.startswith("http") else {}
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+def now() -> float:
+    return time.time()
+
+
+def copy_into(src: str, folder: Path) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    dst = folder / Path(src).name
+    shutil.copy2(src, dst)
+    return str(dst)

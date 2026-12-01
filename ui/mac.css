@@ -1,0 +1,21 @@
+/* Клиппер для Mac: дополнения к app.css */
+.link-bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--card, #1d1d22); border: 1px solid var(--line2, #333);
+  box-shadow: 0 8px 30px rgba(0,0,0,.35); max-width: calc(100vw - 32px); }
+.link-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gori-card { width: min(1200px, 94vw); height: min(820px, 90vh); display: flex; flex-direction: column; }
+.gori-card iframe { flex: 1; width: 100%; border: 0; border-radius: 8px; background: #fff; }
+.meta-card { width: min(620px, 94vw); max-height: 86vh; overflow: auto; }
+.meta-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 10px; }
+.meta-row .field-lbl { grid-column: 1 / -1; margin: 0; }
+.meta-val { white-space: pre-wrap; user-select: text; font-size: 13px; line-height: 1.45; }
+.clip .icon-btn.gori.ok { color: #3DDC4B; }
+.clip .icon-btn.gori.wait { color: #F2A100; }
+.clip .icon-btn.gori.err { color: #FF3B30; }
+.clip .icon-btn.gori.busy { opacity: .5; }
+.gori-chans { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.gori-chan { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+#goriTop { margin-right: 6px; }
+#macSec select, #goriSec select, #macSec input[type=text], #macSec input[type=password] { width: 100%; }
+.pl-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin: 10px 0; }
+body.no-gori #goriSec, body.no-gori #goriTop, body.no-gori .clip .icon-btn.gori { display: none !important; }

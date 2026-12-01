@@ -1,0 +1,116 @@
+"""Клиппер без окна.
+  klipper analyze <ссылка|файл>               — моменты и транскрипт, без рендера
+  klipper "<ссылка|файл>" --clips 8 --preset gta --gori   — нарезать
+  klipper film <файл|папка сериала> --clips 6 — режим «Кино»
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+
+from . import paths
+
+
+def _ctx(job):
+    from .jobs import Ctx
+    return Ctx(job, emit=False)
+
+
+def cmd_analyze(a):
+    from .engine import analysis, scoring
+    from .store import get as store
+    s = store().settings()
+    mode = "twitch" if "twitch.tv" in a.source or "kick.com" in a.source else "video"
+    from . import settings as st
+    s = st.tab_view(s, mode)
+    t0 = time.time()
+    ctx = _ctx({"mode": mode})
+    meta = analysis.resolve(a.source, s, ctx)
+    an = analysis.analyze(meta, s, ctx, need_speech=not a.no_speech)
+    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, mode)
+    s = {**s, "clips": a.clips or s["clips"]}
+    moments, _ = scoring.pick_moments(total, parts, meta["duration"], s, an["tr"], an["quiet"], mode=mode)
+    print()
+    words = sum(len(x["words"]) for x in (an["tr"] or {}).get("segments", []))
+    print(f"Видео: {meta['title']} · {meta['duration']:.0f} с · слов: {words} · чат: {len(an['chat'])} · "
+          f"{time.time() - t0:.1f} с")
+    for m in moments:
+        print(f"  {m['start']:7.1f}–{m['end']:7.1f}  score {m['score']:5.2f}  [{m['why']}]  {m['text'][:90]}")
+    if a.json:
+        print(json.dumps({"meta": meta, "moments": moments}, ensure_ascii=False, indent=1))
+
+
+def cmd_cut(a, mode=None):
+    from .engine import pipeline
+    from .store import get as store
+    from . import presets
+    s = store().settings()
+    if a.preset:
+        look = presets.find(a.preset)
+        if look is None:
+            print(f"Пресет «{a.preset}» не найден", file=sys.stderr)
+            return 2
+    else:
+        look = None
+    if mode is None:
+        mode = "twitch" if ("twitch.tv" in a.source or "kick.com" in a.source) else "video"
+    over = {}
+    if look:
+        over.update(look)
+    if a.clips:
+        over["clips" if mode == "twitch" else "v_clips"] = a.clips
+    if a.gori:
+        over["gori_on"] = True
+    if a.square:
+        over["export_square"] = True
+    if a.wide:
+        over["export_wide"] = True
+    from .engine import sources
+    job = {"id": "cli", "source": a.source, "mode": mode, "span": None, "replace": True,
+           "label": sources.label(a.source), "key": sources.source_key(a.source), "kind": sources.classify(a.source),
+           "overrides": over, "auto": False}
+    ctx = _ctx(job)
+    t0 = time.time()
+    from .jobs import Cancelled, UserError
+    try:
+        res = pipeline.run(job, ctx)
+    except UserError as e:
+        print("\n" + str(e), file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, Cancelled):
+        print("\nОстановлено", file=sys.stderr)
+        return 130
+    print(f"\nГотово за {time.time() - t0:.0f} с: {len(ctx.clips)} клипов → {res.get('folder')}")
+    for c in ctx.clips:
+        print("  ", c["file"])
+    return 0
+
+
+def main(argv=None):
+    paths.setup_logging()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ("analyze", "film", "cut"):
+        sub = argv.pop(0)
+    else:
+        sub = "cut"
+    ap = argparse.ArgumentParser(prog="klipper", description="Клиппер: нарезка видео в вертикальные клипы")
+    ap.add_argument("source", help="ссылка или путь к файлу/папке")
+    ap.add_argument("--clips", type=int, default=0)
+    ap.add_argument("--preset", default="")
+    ap.add_argument("--gori", action="store_true", help="отправить клипы в GORI Studio")
+    ap.add_argument("--square", action="store_true", help="дополнительно 1:1")
+    ap.add_argument("--wide", action="store_true", help="дополнительно 16:9")
+    ap.add_argument("--no-speech", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if sub == "analyze":
+        return cmd_analyze(a) or 0
+    if sub == "film":
+        return cmd_cut(a, mode="film")
+    return cmd_cut(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
