@@ -58,25 +58,24 @@
     const c = d.counts || {};
     el.innerHTML = `
       <div class="v-head"><div><h1>Что нарезаем?</h1>
-        <p>Ссылка на запись стрима, видео с YouTube, VK, Rutube, TikTok или файл фильма. Лучшие моменты, субтитры, монтаж и уникализация — сами.</p></div></div>
+        <p>Запись стрима, видео с YouTube, VK, Rutube, TikTok или файл фильма.</p></div></div>
       <div class="quick"><input type="text" id="hLink" placeholder="twitch.tv/videos/…, youtube.com/watch?v=… или путь к файлу"><button class="primary" id="hGo"><i class="ti ti-scissors"></i>Нарезать</button></div>
       ${d.total ? `<div class="todo">
         <button data-go="lib" data-st="new">Ждут публикации: <b>${c.new || 0}</b></button>
         <button data-go="pub">В плане: <b>${(d.upcoming || []).length}</b></button>
         <button data-go="lib">Всего клипов: <b>${d.total}</b></button>
         <button data-go="src">Источников: <b>${d.sources || 0}</b></button></div>` : `<div style="height:18px"></div>`}
-      <div class="grid2">
-        <div class="panel"><h2><i class="ti ti-sparkles"></i>Свежие клипы</h2>${(d.recent || []).length ? `<div class="strip">${d.recent.map((x) => `
+      <div class="${(d.live || []).length || (d.upcoming || []).length ? "grid2" : "stack"}">
+        <div class="panel"><h2>Свежие клипы</h2>${(d.recent || []).length ? `<div class="strip">${d.recent.map((x) => `
           <div><div class="cc-thumb" data-file="${esc(x.file)}">${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : ""}<span class="cc-score">${score(x)}</span></div>
           <div class="strip-t">${esc(x.title || (x.meta || {}).title || "")}</div></div>`).join("")}</div>`
           : `<div class="empty"><b>Клипов пока нет</b>Вставь ссылку выше — первые клипы появятся через несколько минут.</div>`}</div>
         <div class="stack">
-          <div class="panel"><h2><i class="ti ti-broadcast"></i>Сейчас в эфире</h2>${(d.live || []).length ? d.live.map((l) =>
-            `<div class="toggle-row"><span><span class="st recording">${esc(l.channel)}</span><small>${fmtDur(l.rec_seconds)} записи, моментов ${(l.moments || []).length}</small></span><button class="small" data-go="live">Открыть</button></div>`).join("")
-            : `<div class="lbl">Live-нарезка выключена. Включи её у стримера в «Источниках» или запусти вручную в разделе Live.</div>`}</div>
-          <div class="panel"><h2><i class="ti ti-calendar-time"></i>Ближайшие публикации</h2>${(d.upcoming || []).length ? d.upcoming.map((p) =>
-            `<div class="post"><time>${fmtTime(p.due)}</time>${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : "<span></span>"}<div class="t"><div>${esc(p.title || "")}</div><small>${esc(p.account_name || "")}<span>${fmtDay(p.due)}</span></small></div><span></span></div>`).join("")
-            : `<div class="lbl">Ничего не запланировано. Подключи аккаунты в «Публикации» и включи автопубликацию — клипы будут уходить сами.</div>`}</div>
+          ${(d.live || []).length ? `<div class="panel"><h2>Сейчас в эфире</h2>${d.live.map((l) =>
+            `<div class="toggle-row"><span><span class="st recording">${esc(l.channel)}</span><small>${fmtDur(l.rec_seconds)} записи, моментов ${(l.moments || []).length}</small></span><button class="small" data-go="live">Открыть</button></div>`).join("")}</div>` : ""}
+          ${(d.upcoming || []).length ? `<div class="panel"><h2>Ближайшие публикации</h2>${d.upcoming.map((p) =>
+            `<div class="post"><time>${fmtTime(p.due)}</time>${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : "<span></span>"}<div class="t"><div>${esc(p.title || "")}</div><small>${esc(p.account_name || "")}<span>${fmtDay(p.due)}</span></small></div><span></span></div>`).join("")}</div>`
+            : `<div class="lbl" style="padding:4px 2px">Публикаций в плане нет. <button class="small" data-go="pub">Подключить аккаунт</button></div>`}
         </div>
       </div>`;
     qs("#hGo").onclick = () => cutLink(qs("#hLink").value.trim());
@@ -101,7 +100,7 @@
     const L = st.lib;
     const chip = (v, t, n) => `<button class="chip ${L.status === v ? "on" : ""}" data-status="${v}">${t}${n != null ? ` <b>${n}</b>` : ""}</button>`;
     el.innerHTML = `
-      <div class="v-head"><div><h1>Клипы</h1><p>Все нарезки в одном месте. Названия правятся прямо в карточке, клик по кадру — посмотреть.</p></div>
+      <div class="v-head"><div><h1>Клипы</h1><p>Название правится прямо в карточке, клик по кадру открывает видео.</p></div>
         <button class="small" id="libFolder"><i class="ti ti-folder"></i>Папка с клипами</button></div>
       <div class="filters">
         <div class="search"><i class="ti ti-search"></i><input type="text" id="libQ" placeholder="Поиск по названию и словам из клипа" value="${esc(L.q)}"></div>
@@ -136,7 +135,7 @@
     const open = st.expanded.has(c.file);
     return `<div class="cc ${sel ? "sel" : ""}" data-file="${esc(c.file)}">
       <div class="cc-thumb" data-act="play">${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy">` : ""}
-        <button class="cc-score" data-act="viral" title="AI-оценка: ${esc(v.verdict || "")}">${sc}<small>${esc(v.grade || "")}</small></button>
+        <button class="cc-score" data-act="viral" title="AI-оценка: ${esc(v.verdict || "")}. Нажми, чтобы увидеть разбор" aria-label="AI-оценка ${sc} из 100, показать разбор" aria-expanded="${open}">${sc}<small>${esc(v.grade || "")}</small></button>
         <button class="cc-check" data-act="sel" aria-label="Выбрать">${sel ? '<i class="ti ti-check"></i>' : ""}</button>
         <div class="cc-tags">${c.mat ? '<span class="tag mat">мат</span>' : ""}${c.live ? '<span class="tag live">live</span>' : ""}<span class="tag">${fmtDur(c.length)}</span></div>
       </div>
@@ -260,7 +259,7 @@
     const sw = (sid, key, on, label, hint) => `<div class="toggle-row"><span>${label}<small>${hint}</small></span>
       <button class="switch ${on ? "on" : ""}" role="switch" aria-checked="${!!on}" data-sid="${sid}" data-key="${key}" aria-label="${label}"></button></div>`;
     el.innerHTML = `
-      <div class="v-head"><div><h1>Источники</h1><p>Карточка на каждого стримера, канал, сериал и фильм: свои настройки оформления, автонарезка и куда публиковать. Новые карточки появляются сами после нарезки.</p></div></div>
+      <div class="v-head"><div><h1>Источники</h1><p>Карточки появляются сами после нарезки. Можно добавить заранее, чтобы включить автонарезку.</p></div></div>
       <div class="quick" style="margin-bottom:16px"><input type="text" id="srcIn" placeholder="Ник стримера, twitch.tv/…, kick.com/…, ссылка на YouTube-канал или папка сериала"><button class="primary" id="srcAdd"><i class="ti ti-plus"></i>Добавить</button></div>
       ${st.sources.length ? `<div class="sgrid">${st.sources.map((s) => {
         const S2 = s.settings || {};
@@ -274,7 +273,7 @@
             ${s.kind === "channel" ? sw(s.id, "autopilot", S2.autopilot, "Автопилот", "Новые видео канала нарезаются сами") : ""}
             <div class="toggle-row"><span>Оформление<small>Пресет для клипов этого источника</small></span>
               <select data-sid="${s.id}" data-key="preset_id"><option value="">Как в настройках</option>${st.presets.map((p) => `<option value="${esc(p.id)}" ${S2.preset_id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
-            <div class="toggle-row"><span>Публикуется в<small>${linked.length ? esc(linked.map((a) => a.name || a.handle).join(", ")) : "Ни одного аккаунта с автопубликацией"}</small></span></div>
+            <div class="lbl" style="padding-top:8px">${linked.length ? "Публикуется в " + esc(linked.map((a) => a.name || a.handle).join(", ")) : "Автопубликация не настроена"}</div>
           </div>
           <div class="sc-actions"><button class="small" data-act="clips"><i class="ti ti-layout-grid"></i>Клипы</button>
             ${["streamer", "channel", "series", "film"].includes(s.kind) ? `<button class="small" data-act="cut"><i class="ti ti-scissors"></i>Нарезать ${s.kind === "streamer" ? "последний стрим" : s.kind === "channel" ? "последнее видео" : "заново"}</button>` : ""}
@@ -302,7 +301,7 @@
   async function loadLive() { const r = await call("live_list"); st.live = r.sessions || []; renderLive(); }
   function liveSettingsHtml() {
     const r = (k, label, min, max, step, unit) => `<label class="range-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" data-lk="${k}" value="${S[k]}"><b>${S[k]}${unit}</b></label>`;
-    return `<div class="panel"><h2><i class="ti ti-adjustments"></i>Как резать в эфире</h2>
+    return `<div class="panel"><h2>Как резать в эфире</h2>
       ${r("live_sensitivity", "Чувствительность", 1, 10, 1, "")}${r("live_pre", "До момента", 10, 90, 5, " с")}${r("live_post", "После момента", 5, 60, 5, " с")}
       ${r("live_min_gap", "Пауза между клипами", 30, 600, 15, " с")}${r("live_max_per_hour", "Клипов в час, не больше", 1, 40, 1, "")}
       <div class="toggle-row"><span>Сохранять всю запись<small>Иначе хранятся только последние ${S.live_buffer_min} минут</small></span><button class="switch ${S.live_keep_full ? "on" : ""}" data-lsw="live_keep_full" role="switch" aria-label="Сохранять всю запись"></button></div></div>`;
@@ -312,7 +311,7 @@
     const active = st.live.filter((s) => ["connecting", "recording", "offline"].includes(s.state));
     const ended = st.live.filter((s) => !active.includes(s));
     el.innerHTML = `
-      <div class="v-head"><div><h1>Live-нарезка</h1><p>Программа смотрит эфир как зритель, читает чат и слушает звук. Когда чат взрывается или стример кричит — через несколько секунд готов клип. Ничего не ждёт до конца стрима.</p></div>
+      <div class="v-head"><div><h1>Live-нарезка</h1><p>Программа смотрит эфир как зритель, читает чат и слушает звук. Клип готов примерно через минуту после яркого момента.</p></div>
         ${ended.length ? `<button class="small" id="lvClear">Убрать завершённые</button>` : ""}</div>
       <div class="quick" style="margin-bottom:16px"><input type="text" id="lvIn" placeholder="xqc или kick.com/xqc" aria-label="Ник стримера или ссылка на канал"><button class="primary" id="lvGo"><i class="ti ti-player-record"></i>Подключиться к эфиру</button></div>
       <div class="lv"><div class="stack">${st.live.length ? st.live.map(liveCard).join("") : `<div class="panel empty"><b>Эфиров нет</b>Вставь ник стримера, который сейчас в эфире. Чтобы включалось само — «Источники» → «Live-нарезка».</div>`}</div>
@@ -341,7 +340,7 @@
       <canvas id="ch_${s.id}" width="800" height="120"></canvas>
       <div class="lv-legend"><span><i style="background:var(--plan)"></i>чат, сообщений в минуту: ${Math.round(s.chat_rate || 0)}${s.chat_ok ? "" : " (чат недоступен)"}</span><span><i style="background:var(--score)"></i>громкость</span><span>запись занимает ${Math.round(s.disk_mb || 0)} МБ</span></div>
       ${on ? `<div class="row" style="margin-top:12px"><button class="primary big-clip" data-lact="mark" data-id="${s.id}"><i class="ti ti-scissors"></i>Вырезать клип сейчас</button><button data-lact="stop" data-id="${s.id}">Остановить</button></div>` : ""}
-      <h2 style="margin-top:16px"><i class="ti ti-flame"></i>Моменты эфира<span class="lbl" style="font-weight:400">клипов ${s.clips || 0}</span></h2>
+      <h2 style="margin-top:16px">Моменты эфира<span class="lbl" style="font-weight:400">клипов ${s.clips || 0}</span></h2>
       ${(s.moments || []).length ? s.moments.slice().reverse().map((m) => `<div class="mom"><time>${fmtTime(m.t_wall)}</time><span class="s">${Number(m.score).toFixed(1)}</span><span style="flex:1">${esc(m.reason)}</span><span class="st ${m.status === "queued" ? "planned" : m.status === "error" ? "error" : ""}">${MOM_ST[m.status] || m.status}</span></div>`).join("")
         : `<div class="lbl">Пока тихо. Как только чат оживится, моменты появятся здесь.</div>`}
     </div>`;
@@ -385,16 +384,16 @@
           ${["done", "error", "cancelled"].includes(p.status) ? `<button data-pa="remove" data-id="${p.id}" title="Убрать из списка"><i class="ti ti-x"></i></button>` : ""}</div></div>`;
     };
     el.innerHTML = `
-      <div class="v-head"><div><h1>Публикация</h1><p>Подключи аккаунты один раз — дальше клипы уходят по расписанию. Каждый аккаунт получает свою уникальную копию ролика, без API и ключей: публикует твой браузер.</p></div></div>
+      <div class="v-head"><div><h1>Публикация</h1><p>Публикует твой браузер: вход в аккаунт нужен один раз. Каждый аккаунт получает свою копию ролика.</p></div></div>
       <div class="pub">
-        <div class="panel"><h2><i class="ti ti-users"></i>Аккаунты</h2>
+        <div class="panel"><h2>Аккаунты</h2>
           ${st.accounts.map(accHtml).join("") || `<div class="lbl" style="margin-bottom:10px">Аккаунтов пока нет.</div>`}
           <div class="row" style="margin-top:12px"><select id="accPlat">${Object.entries(PLAT).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join("")}</select>
             <input type="text" id="accName" placeholder="Нарезки 1" aria-label="Название аккаунта" style="height:34px"><button class="small primary" id="accAdd"><i class="ti ti-plus"></i>Добавить</button></div>
         </div>
-        <div class="stack"><div class="panel"><h2><i class="ti ti-calendar-time"></i>Очередь публикаций</h2>
+        <div class="stack"><div class="panel"><h2>Очередь публикаций</h2>
           ${planned.length ? planned.map(postRow).join("") : `<div class="empty"><b>Очередь пуста</b>Выбери клипы в разделе «Клипы» и нажми «Опубликовать» или включи автопубликацию у аккаунта.</div>`}</div>
-          ${history.length ? `<div class="panel"><h2><i class="ti ti-history"></i>История</h2>${(lastDay = "", history.map(postRow).join(""))}</div>` : ""}</div>
+          ${history.length ? `<div class="panel"><h2>История</h2>${(lastDay = "", history.map(postRow).join(""))}</div>` : ""}</div>
       </div>`;
     qs("#accAdd").onclick = async () => { const r = await call("acc_add", qs("#accPlat").value, qs("#accName").value.trim()); if (!r.error) { qs("#accName").value = ""; loadPub(); } };
     qsa("[data-pa]", el).forEach((b) => b.onclick = async () => { await call("post_action", b.dataset.id, b.dataset.pa); loadPub(); });
@@ -461,7 +460,7 @@
       <div class="v-head"><div><h1>Монтаж и уникализация</h1><p>Действует на все новые клипы: стримы, видео, фильмы и сериалы. Для отдельного стримера можно сохранить это в пресет и выбрать его в карточке источника.</p></div>
         <button class="primary" id="stTest"><i class="ti ti-player-play"></i>Собрать пробный клип</button></div>
       <div class="grid2">
-        <div class="stack"><div class="panel"><h2><i class="ti ti-fingerprint"></i>Уникализация</h2>
+        <div class="stack"><div class="panel"><h2>Уникализация</h2>
           <div class="lbl">Каждый клип получает свой набор незаметных отличий в картинке, звуке и файле — площадки не считают его перезаливом. Субтитры и надписи остаются ровными.</div>
           <div class="chips" style="margin:12px 0">${Object.entries(u.profiles || {}).map(([k, v]) => `<button class="chip ${prof === k ? "on" : ""}" data-prof="${k}">${esc(v)}</button>`).join("")}</div>
           <div class="lbl">Отличие от исходника: <b>${u.strength || 0}%</b></div><div class="meter"><div style="width:${u.strength || 0}%"></div></div>
@@ -469,7 +468,7 @@
           ${prof === "custom" ? `<div style="margin-top:12px">${Object.keys(KNOB_NAMES).map((k) => `<label class="range-row"><span>${KNOB_NAMES[k]}</span><input type="range" min="0" max="10" data-knob="${k}" value="${lv[k] || 0}"><b>${lv[k] || 0}</b></label>`).join("")}</div>` : ""}
           <div class="lbl" style="margin-top:10px">При публикации в несколько аккаунтов каждый получает отдельную копию со своими отличиями — уровень задаётся в настройках аккаунта.</div>
         </div></div>
-        <div class="stack"><div class="panel"><h2><i class="ti ti-bolt"></i>Дофаминовые вставки</h2>
+        <div class="stack"><div class="panel"><h2>Дофаминовые вставки</h2>
           <div class="lbl" style="margin-bottom:6px">Срабатывают на самых ярких секундах: смех, крик, всплеск чата, громкий момент.</div>
           ${tg("dp_punch", "Рывок зума", "Резкий наезд камеры в пик момента")}${tg("dp_shake", "Тряска", "Кадр трясёт на крике и ударе")}
           ${tg("dp_flash", "Вспышка", "Белая вспышка на пике")}${tg("dp_emoji", "Эмодзи", "😂 на смехе, 😱 на крике, 🔥 на всплеске чата")}
@@ -481,7 +480,7 @@
           <div class="toggle-row"><span>Свои звуки<small>${esc(S.dp_sfx_folder || "Папка с .wav/.mp3 — не выбрана")}</small></span><span><button class="small" data-pick="dp_sfx_folder">Выбрать</button>${S.dp_sfx_folder ? `<button class="small icon-btn" data-clear="dp_sfx_folder"><i class="ti ti-x"></i></button>` : ""}</span></div>
           <div class="toggle-row"><span>Залипательные видео<small>${esc(S.dp_sat_folder || "Папка с видео для нижней половины экрана (раскладка «два видео»)")}</small></span><span><button class="small" data-pick="dp_sat_folder">Выбрать</button>${S.dp_sat_folder ? `<button class="small icon-btn" data-clear="dp_sat_folder"><i class="ti ti-x"></i></button>` : ""}</span></div>
         </div>
-        <div class="panel" id="stPrev"><h2><i class="ti ti-device-mobile"></i>Пробный клип</h2><div class="lbl" id="stPrevT">Нажми «Собрать пробный клип» — 8 секунд с текущими настройками.</div></div></div>
+        <div class="panel" id="stPrev"><h2>Пробный клип</h2><div class="lbl" id="stPrevT">Нажми «Собрать пробный клип» — 8 секунд с текущими настройками.</div></div></div>
       </div>`;
     qsa("[data-prof]", el).forEach((b) => b.onclick = async () => { await save({ uq_profile: b.dataset.prof }); renderStyle(); });
     qsa("[data-knob]", el).forEach((i) => {
