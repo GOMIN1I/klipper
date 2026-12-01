@@ -772,7 +772,7 @@ class Api:
         mus = None
         try:
             from . import music
-            mus = music.get(edit.get("music", {}).get("track")) if edit.get("music", {}).get("track") else None
+            mus = _track_ui(music.get(edit.get("music", {}).get("track"))) if edit.get("music", {}).get("track") else None
         except Exception:  # noqa: BLE001
             mus = None
         return {"clip": {"file": file, "title": c.get("title") or (c.get("meta") or {}).get("title", ""),
@@ -797,7 +797,7 @@ class Api:
         mus = None
         try:
             from . import music
-            mus = music.get(edit["music"]["track"]) if edit["music"].get("track") else None
+            mus = _track_ui(music.get(edit["music"]["track"])) if edit["music"].get("track") else None
         except Exception:  # noqa: BLE001
             pass
         return {"edit": edit, "warnings": warn, "beats": edit.get("beats", []), "music": mus}
@@ -912,6 +912,16 @@ class Api:
         except Exception:  # noqa: BLE001
             out["live"] = []
         return out
+
+
+def _track_ui(t: dict | None) -> dict | None:
+    """Трек для редактора: без тяжёлых массивов, с адресом для прослушивания."""
+    if not t:
+        return None
+    out = {k: v for k, v in t.items() if k not in ("energy_curve",)}
+    if not out.get("url") and out.get("path"):
+        out["url"] = server.media_url(out["path"])
+    return out
 
 
 def new_id() -> str:

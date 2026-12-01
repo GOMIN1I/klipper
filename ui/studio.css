@@ -267,3 +267,7 @@ button.primary:active { box-shadow: none; }
 button, .cc-thumb { -webkit-tap-highlight-color: transparent; }
 @media (hover: none) { .cc-thumb:hover img { transform: none; } .rail-btn:hover { background: transparent; } }
 .cc-actions button > i:only-child { margin: 0 -1px; }
+@media (max-width: 1000px) {
+  .trk { grid-template-columns: 34px minmax(120px, 1fr) 64px 0.8fr 1.2fr auto; }
+  .trk > span:nth-of-type(3) { display: none; }
+}
