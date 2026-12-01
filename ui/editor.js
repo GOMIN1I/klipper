@@ -968,6 +968,7 @@
   }
   function renderSubs(t) {
     const ed = E.edit, el = E.el.subs;
+    el.style.top = (((ed.sub_cy || 1920 * 0.48) / 1920) * 100).toFixed(2) + "%";
     let sub = null;
     for (const s of ed.subs) if (t >= s.t0 && t < s.t1) sub = s;
     const style = sub ? styleOf(sub.style) : null;

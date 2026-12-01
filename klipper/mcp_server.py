@@ -111,11 +111,13 @@ def _resolve_mode(source: str, mode: str) -> tuple[str, dict]:
     "Нарезать видео в вертикальные клипы 9:16 с субтитрами. source — ссылка (YouTube, VK, Rutube, TikTok, "
     "запись Twitch/Kick) или путь к файлу/папке сериала. mode: auto | stream | video | film | parts "
     "(parts — всё видео по частям с оценкой 1–10). start/end — только отрезок, в секундах. "
+    "montage — пресет монтажа: streamer (вебка+игра, минимум эффектов), epic, film_edit, music_cut, static, off или auto. "
     "Долгая операция: от минуты до десятков минут. Возвращает список готовых клипов с путями."))
 async def cut_video(source: str, ctx: Context, mode: str = "auto", clips: int | None = None,
                     min_seconds: int | None = None, max_seconds: int | None = None,
                     start: float | None = None, end: float | None = None, preset: str | None = None,
-                    square: bool = False, wide: bool = False, send_to_gori: bool | None = None) -> dict:
+                    square: bool = False, wide: bool = False, send_to_gori: bool | None = None,
+                    montage: str | None = None) -> dict:
     from .engine import pipeline, sources
     from .jobs import Cancelled, UserError
     tab, over = _resolve_mode(source, mode)
@@ -151,6 +153,17 @@ async def cut_video(source: str, ctx: Context, mode: str = "auto", clips: int | 
     span = [start, end] if (start is not None or end is not None) else None
     job = {"id": "mcp", "source": source, "mode": tab, "span": span, "replace": False, "label": sources.label(source),
            "key": sources.source_key(source), "kind": kind, "overrides": over, "auto": False}
+    if montage and montage != "auto":
+        from .engine import montage as mt
+        if montage == "off":
+            over["montage_force"] = "off"
+        else:
+            hit = next((p for p in mt.presets().values()
+                        if montage in (p["id"], p["name"]) or p["name"].lower() == montage.lower()), None)
+            if hit is None:
+                return {"error": "Пресет монтажа «%s» не найден. Есть: %s" % (
+                    montage, ", ".join(f"{p['id']} ({p['name']})" for p in mt.presets().values()))}
+            job["montage_preset"] = hit["id"]
     if not _cut_lock.acquire(blocking=False):
         return {"error": "Уже идёт другая нарезка через Claude. Дождись её окончания."}
     bridge = _McpCtx(job, asyncio.get_running_loop(), ctx)

@@ -65,6 +65,33 @@ def cam_box(s: dict, aspect: float) -> dict:
     return {"x": x, "y": 0, "w": w, "h": h, "bottom": False, "game_y": h, "game_h": H - h, "border": h}
 
 
+STACK_CAM_H, STACK_GAME_H = 640, 880
+
+
+def stack_boxes(s: dict, aspect: float) -> dict:
+    """Раскладка «вебка сверху, игра под ней»: вебка на всю ширину, игра — почти весь кадр источника,
+    остальное снизу — размытое продолжение игры. Формат как у cam_box (для субтитров и надписи)."""
+    ch = s.get("cam_height") or 0
+    h = even(H * ch / 100) if ch >= 20 else STACK_CAM_H
+    gh = min(H - h, STACK_GAME_H)
+    return {"x": 0, "y": 0, "w": W, "h": h, "bottom": False, "game_y": h, "game_h": gh, "border": h}
+
+
+def _game_crop_x(s: dict, fbox: list[float], aspect: float, game_h: float) -> float:
+    """Сдвиг кропа игры (0..100) так, чтобы вебка, стоящая у края источника, не попала в игру второй раз."""
+    sw, sh = SRC_W, src_h(aspect)
+    w = min(sw, sh * W / game_h)
+    free = sw - w
+    if free <= 1:
+        return s.get("crop_x", 50)
+    left, right = fbox[0], fbox[0] + fbox[2]
+    if right <= sw * 0.5:
+        return min(100.0, right / free * 100)
+    if left >= sw * 0.5:
+        return max(0.0, (left - w) / free * 100)
+    return s.get("crop_x", 50)
+
+
 def subtitle_base(s: dict, cam: dict | None, cap: tuple[int, int] | None = None, video_box=None) -> int:
     pos = s.get("sub_position", "center")
     size = s.get("sub_size", 78)
@@ -123,6 +150,17 @@ def stream_geo(s: dict, aspect: float = 16 / 9, fx: dict | None = None) -> dict:
         else:
             gx, gy, gw, gh = game_crop(s, aspect, W, cam["game_h"])
             g["pieces"].append([gx, gy, gw, gh, 0, cam["game_y"], W, cam["game_h"]])
+        g["cam"] = cam
+    elif frame == "stack":
+        cam = stack_boxes(s, aspect)
+        fc = s.get("facecam") or {"x": 0, "y": 0, "w": 0.262, "h": 0.262}
+        fbox = [fc["x"] * SRC_W, fc["y"] * sh, fc["w"] * SRC_W, fc["h"] * sh]
+        cx, cy, cw, chh = cover(fbox[2], fbox[3], cam["w"], cam["h"])
+        g["bg"] = cover(SRC_W, sh, W, H)
+        g["blur"], g["dim"] = 28, 0.55
+        g["pieces"].append([fbox[0] + cx, fbox[1] + cy, cw, chh, cam["x"], cam["y"], cam["w"], cam["h"]])
+        gx, gy, gw, gh = game_crop({**s, "crop_x": _game_crop_x(s, fbox, aspect, cam["game_h"])}, aspect, W, cam["game_h"])
+        g["pieces"].append([gx, gy, gw, gh, 0, cam["game_y"], W, cam["game_h"]])
         g["cam"] = cam
     elif frame == "fill":
         band = fill_band(s)

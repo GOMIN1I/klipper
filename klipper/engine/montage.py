@@ -32,7 +32,7 @@ USER_DIR = paths.DATA / "montage"
 BASE_DIR = paths.CACHE / "montage_base"
 PAD = 4.0
 W, H, FPS = 1080, 1920, 30
-DEFAULT_FOR = {"film": "epic", "series": "epic", "game": "epic", "stream": "music_cut", "video": "music_cut"}
+DEFAULT_FOR = {"film": "epic", "series": "epic", "game": "epic", "stream": "streamer", "video": "streamer"}
 CATEGORY_NAMES = {"film": "Фильм", "series": "Сериал", "game": "Игра", "stream": "Стрим", "video": "Видео"}
 
 
@@ -186,10 +186,19 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     dur = meta.get("duration") or media.duration(meta["path"]) or (m["end"] + PAD)
     a0 = max(0.0, m["start"] - PAD)
     b0 = min(dur, m["end"] + PAD)
-    fill = frame == "fill" and mode != "twitch"
-    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}".encode()).hexdigest()[:16]
+    fill = frame in ("fill", "stack") and mode != "twitch"        # нет вебки → кроп 9:16 вокруг героя
+    stack = frame == "stack" and s.get("stack_cam", True)         # стример: вебка сверху, игра под ней
+    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}".encode()).hexdigest()[:16]
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     out = BASE_DIR / f"base_{key}.mp4"
+    if not out.exists() and stack:
+        cam = find_webcam(Path(meta["path"]), a0, b0)
+        if cam:      # стример: вебка отдельно сверху, игра под ней, а не кроп 9:16 вокруг лица
+            sb = {**s, **BASE_OFF, "bitrate": "high", "frame": "stack", "facecam": cam, "facecam_auto": False, "image": ""}
+            pipeline.render_clip(meta, None, {"start": a0, "end": b0, "peak": m.get("peak", m["start"])}, sb, "twitch", out,
+                                 seed, ctx, frac, top_text="", bottom_text="", words_override=[], beats=[], uniq_p={},
+                                 label="Готовлю кадр")
+            return out, a0
     if not out.exists() and fill:
         cx = _subject_x(Path(meta["path"]), a0, b0)
         crop = f"crop=ih*9/16:ih:max(0\\,min(iw-ih*9/16\\,iw*{cx:.3f}-ih*9/32)):0"
@@ -206,6 +215,32 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
                              ctx, frac, top_text="", bottom_text="", words_override=[], beats=[], uniq_p={},
                              label="Готовлю кадр")
     return out, a0
+
+
+_CAM_CACHE: dict[str, dict | None] = {}
+
+
+def find_webcam(src: Path, a: float, b: float) -> dict | None:
+    """Рамка вебки стримера {x,y,w,h} (доли кадра) или None, если это не стрим с вебкой.
+    Вебка стоит на одном месте весь стрим, поэтому ищем её по кадрам из разных мест видео (граница оверлея
+    неподвижна, игра вокруг меняется) и запоминаем на источник."""
+    try:
+        key = f"{src}|{src.stat().st_mtime_ns}"
+        if key in _CAM_CACHE:
+            return _CAM_CACHE[key]
+        from . import facecam
+        dur = media.duration(src) or (b + 60)
+        ts = [dur * (0.08 + 0.84 * k / 11) for k in range(12)]
+        frames = [f for f in (media.frame_at(src, t, 640) for t in ts) if f is not None]
+        cam = facecam.find_cam(frames)
+        if cam is None:        # редкий случай: вебка только в этом отрезке
+            local = [f for f in (media.frame_at(src, a + (b - a) * k / 6, 640) for k in range(1, 6)) if f is not None]
+            cam = facecam.find_cam(local)
+        _CAM_CACHE[key] = cam
+        return cam
+    except Exception:  # noqa: BLE001
+        log.debug("find_webcam", exc_info=True)
+        return None
 
 
 def _subject_x(src: Path, a: float, b: float) -> float:
@@ -393,6 +428,7 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
                   "volume": mus_cfg.get("volume", 0.45), "duck": mus_cfg.get("duck", 0.55),
                   "fade_in": mus_cfg.get("fade_in", 0.3), "fade_out": mus_cfg.get("fade_out", 0.8), "manual": False},
         "orig_volume": p.get("orig_volume", 1.0), "look": lk, "mirror": bool(uq.get("mirror")),
+        "sub_cy": 1290 if p.get("frame") == "stack" else int(H * 0.48),     # со стримером: субтитры в нижней трети игры
         "zoom_base": mo.get("zoom_base", 1.0), "push_in": mo.get("push_in", 0.0), "speed": uq.get("speed", 1.0),
         "beats": [round(x, 3) for x in beats if x <= dur + 0.5],
     })
@@ -534,7 +570,7 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
         ch.append(f"[{cur}]{','.join(post)}[vp]")
         cur = "vp"
     work = paths.TEMP / f"m_{out.stem}_{uuid.uuid4().hex[:6]}"
-    track = subrender.build_track(work, dur, edit.get("subs", []), speed)
+    track = subrender.build_track(work, dur, edit.get("subs", []), speed, cy=edit.get("sub_cy"))
     if track:
         idx = len(inputs)
         inputs.append(["-f", "concat", "-safe", "0", "-i", str(track)])

@@ -549,6 +549,8 @@ button.small { height: 28px; }
 .range-fields input[type=text] { flex: 0 0 96px; width: 96px; height: 32px; text-align: center; font-variant-numeric: tabular-nums; }
 .range-fields input.bad { border-color: var(--accent); }
 .range-hint { color: var(--muted); font-size: 12px; }
+.montage-row select { height: 32px; min-width: 190px; }
+.montage-row .range-hint { flex: 1 1 220px; }
 .results-head { margin: 0 0 10px; }
 .grid { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 12px; }
 .thumb { border-radius: 10px; transition: border-color .12s; }

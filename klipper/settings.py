@@ -56,7 +56,7 @@ DEFAULTS: dict[str, Any] = {
     # кадр стрима
     "frame": "cam", "facecam": {"x": 0.0, "y": 0.0, "w": 0.262, "h": 0.262}, "facecam_auto": True,
     "facecam_set": False, "crop_x": 50, "crop_y": 50, "crop_zoom": 0, "fill_blur": True, "fill_band": 12,
-    "cam_pos": "top", "cam_height": 0, "cam_width": 100, "cam_bands": "blur", "game_fill": "game",
+    "cam_pos": "top", "cam_height": 0, "cam_width": 100, "cam_bands": "blur", "game_fill": "game", "stack_cam": True,
     "image": "", "image_size": 40, "image_x": 50, "image_y": 62,
     "blur_areas": {}, "blur_auto": False,
     # вкладка «Видео»

@@ -45,7 +45,11 @@
           "natural",
           "pop_yellow"
         ]
-      ]
+      ],
+      "frame": "stack"
+    },
+    "video": {
+      "frame": "stack"
     }
   },
   "frame": "fit"

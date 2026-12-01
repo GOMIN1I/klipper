@@ -3212,7 +3212,31 @@ window.addEventListener("pywebviewready", async () => {
   busyMode = st.busy_mode;
   showTab(st.last);
   initUpdate();
+  initMontagePicker();
 });
+
+// Монтаж: пресет выбирается до нарезки (раньше его можно было сменить только в редакторе, когда клип уже готов).
+let MONTAGE = null;
+async function initMontagePicker() {
+  const sel = $("montageSel");
+  try { MONTAGE = await api.montage_presets(); } catch (e) { MONTAGE = null; }
+  if (!MONTAGE || !MONTAGE.items) { $("montageRow").classList.add("hidden"); return; }
+  const auto = Object.entries(MONTAGE.default_for || {}).filter(([c]) => c === "stream" || c === "film")
+    .map(([c, id]) => `${MONTAGE.categories[c]} → ${(MONTAGE.items.find((p) => p.id === id) || {}).name || id}`).join(", ");
+  sel.innerHTML = "";
+  sel.add(new Option("Авто по типу видео", ""));
+  MONTAGE.items.forEach((p) => sel.add(new Option(p.name, p.id)));
+  sel.add(new Option("Без монтажа", "off"));
+  sel.value = MONTAGE.force || "";
+  const hint = () => {
+    const v = sel.value;
+    $("montageHint").textContent = v === "" ? auto + ". Кроме этого пресет можно сменить в редакторе клипа."
+      : v === "off" ? "Просто нарезка без музыки, эффектов и склеек."
+      : ((MONTAGE.items.find((p) => p.id === v) || {}).desc || "");
+  };
+  sel.onchange = async () => { await save({ montage_force: sel.value }); hint(); };
+  hint();
+}
 
 
 // --- 1.6.1 «Пульт»: quick panel, folding settings sections, settings search ---------------------------

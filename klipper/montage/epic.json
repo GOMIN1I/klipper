@@ -74,7 +74,11 @@
       ],
       "uniq": {
         "mirror": false
-      }
+      },
+      "frame": "stack"
+    },
+    "video": {
+      "frame": "stack"
     }
   },
   "frame": "fill"

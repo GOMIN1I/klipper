@@ -1,0 +1,39 @@
+{
+  "id": "streamer",
+  "name": "Стример",
+  "order": 0,
+  "desc": "Вебка сверху, игра под ней, субтитры. Нарезка по смыслу, без склеек в ритм и без тряски: только лёгкий зум на акцентах. Звук стрима, музыки нет.",
+  "categories": ["stream", "video"],
+  "pairs": [
+    ["natural", "pop_yellow"]
+  ],
+  "cuts": {
+    "mode": "none"
+  },
+  "motion": {
+    "zoom_base": 1.0,
+    "push_in": 0.0,
+    "zoom_every": 4,
+    "zoom_amount": 0.2,
+    "zoom_len": 0.8,
+    "shake_every": 0,
+    "shake_amount": 0,
+    "shake_len": 0,
+    "flash_first": false,
+    "glow_every": 0,
+    "glow_len": 0
+  },
+  "music": {
+    "auto": false,
+    "volume": 0.0,
+    "duck": 0.6,
+    "fade_in": 0.3,
+    "fade_out": 0.8
+  },
+  "orig_volume": 1.0,
+  "uniq": {
+    "mirror": false,
+    "speed": 1.0
+  },
+  "frame": "stack"
+}

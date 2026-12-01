@@ -70,6 +70,12 @@
       "uniq": {
         "mirror": true
       }
+    },
+    "stream": {
+      "frame": "stack"
+    },
+    "video": {
+      "frame": "stack"
     }
   },
   "frame": "fill"

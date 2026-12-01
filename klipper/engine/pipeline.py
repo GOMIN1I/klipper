@@ -99,7 +99,7 @@ def clip_geometry(src: Path, s: dict, mode: str, a: float, b: float, rnd: random
             s2.update({k: v for k, v in cam_override.items() if k != "box"})
             if cam_override.get("box"):
                 s2["facecam"] = cam_override["box"]
-        elif s.get("frame") == "cam" and s.get("facecam_auto"):
+        elif s.get("frame") in ("cam", "stack") and s.get("facecam_auto"):
             from . import facecam
             frames = [f for f in (media.frame_at(src, a + (b - a) * k / 6, 640) for k in range(1, 6)) if f is not None]
             found = facecam.find_cam(frames)

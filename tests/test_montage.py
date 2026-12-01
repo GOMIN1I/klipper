@@ -65,3 +65,46 @@ def test_sanitize():
 def test_subtitle_render_two_lines():
     img = subrender.render("so this all seems horrible".split(), "tech_two", accent=[1])
     assert img.getbbox() is not None
+
+
+# --- 2.2: пресет «Стример», раскладка «вебка сверху + игра» ----------------------------------------------
+def test_streamer_and_film_presets_exist():
+    from klipper.engine import montage
+    ps = montage.presets()
+    assert {"streamer", "film_edit", "epic"} <= set(ps)
+    assert montage.DEFAULT_FOR["stream"] == "streamer" and montage.DEFAULT_FOR["video"] == "streamer"
+    assert ps["streamer"]["cuts"]["mode"] == "none" and ps["streamer"]["music"]["auto"] is False
+    assert not ps["streamer"]["motion"]["shake_every"] and not ps["streamer"]["motion"]["glow_every"]
+
+
+def test_stack_frame_only_for_stream_and_video():
+    from klipper.engine import montage
+    for pid in ("epic", "music_cut", "static", "streamer"):
+        assert montage._resolved(pid, "stream")["frame"] == "stack"
+        assert montage._resolved(pid, "video")["frame"] == "stack"
+    assert montage._resolved("epic", "film")["frame"] == "fill"
+
+
+def test_stack_geometry_cam_on_top_game_below_without_duplicate_cam():
+    from klipper.engine import layout
+    s = {"frame": "stack", "facecam": {"x": 0.0, "y": 0.42, "w": 0.2, "h": 0.2}}
+    g = layout.stream_geo(s, 16 / 9)
+    cam, game = g["pieces"]
+    assert cam[4:8] == [0, 0, layout.W, layout.STACK_CAM_H]                 # вебка: сверху на всю ширину
+    assert game[5] == layout.STACK_CAM_H and game[6] == layout.W            # игра сразу под ней
+    assert game[0] >= 0.2 * layout.SRC_W - 1                                # кроп игры не захватывает вебку второй раз
+    assert g["bg"] and g["cam"]["bottom"] is False
+
+
+def test_find_cam_static_edges_on_synthetic_frames():
+    import numpy as np
+    from klipper.engine import facecam
+    rng = np.random.default_rng(1)
+    frames = []
+    for _ in range(4):
+        f = rng.integers(60, 200, (360, 640, 3), dtype=np.uint8)      # «игра» каждый кадр другая
+        f[150:226, 0:130] = 15                                            # неподвижный тёмный блок вебки
+        f[170:210, 50:90] = 200                                           # «лицо»
+        frames.append(f)
+    box = facecam._static_box(frames, 70, 190, 40, 40)
+    assert box and abs(box["w"] - 130 / 640) < 0.03 and abs(box["y"] - 150 / 360) < 0.03
