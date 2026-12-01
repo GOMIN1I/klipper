@@ -331,9 +331,16 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             out = folder / f"{name}_{k}.mp4"
             k += 1
         seed = random.randrange(1 << 30)
-        info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),
-                           top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}",
-                           sig=an.get("sig"), chat=an.get("chat"))
+        from . import montage
+        category = montage.category_of(mode, job, extra_meta)
+        if montage.enabled(s) and not job.get("no_montage"):
+            info = montage.make(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8), category,
+                                job.get("montage_preset"), sig=an.get("sig"))
+            info.setdefault("words", words)
+        else:
+            info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),
+                               top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}",
+                               sig=an.get("sig"), chat=an.get("chat"))
         from . import virality, uniq as uqm
         viral = virality.rate(an.get("sig"), words, an.get("chat"), m["start"], m["end"], mode=mode)
         exports = {}
@@ -345,7 +352,10 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         thumb_dir = paths.CACHE / "thumbs"
         thumb_dir.mkdir(exist_ok=True)
         th = thumb_dir / (hashlib.md5(str(out).encode()).hexdigest()[:16] + ".jpg")
-        render.thumb(out, min(m["end"] - m["start"] - 0.2, max(0.5, m.get("peak", m["start"]) - m["start"])), th)
+        if info.get("edit"):
+            render.thumb(out, min(2.0, max(0.3, montage.tl_duration(info["edit"]) / 3)), th)
+        else:
+            render.thumb(out, min(m["end"] - m["start"] - 0.2, max(0.5, m.get("peak", m["start"]) - m["start"])), th)
         c = {"file": str(out), "start": m["start"], "end": m["end"], "t": m["start"], "length": int(round(m["end"] - m["start"])),
              "score": m.get("score", 0), "why": m.get("why", "момент"), "text": m.get("text", "")[:600],
              "thumb": str(th), "link": link, "site": site, "editable": True, "top_text": top, "bottom_text": bottom,
@@ -358,10 +368,13 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
              "title": pm.get("title") or name, "created": dt.datetime.now().timestamp(), "viral": viral,
              "mat": bool(viral.get("mat", 0) >= 1), "mat_auto": True, "uniq": info.get("uniq") or {},
              "uniq_info": uqm.describe(info.get("uniq") or {}), "uniq_strength": uqm.strength(info.get("uniq") or {}),
-             "beats": info.get("beats") or [], "source_id": job.get("source_id") or _source_for(meta, mode, job, extra_meta),
+             "beats": info.get("beats") or [], "edit": info.get("edit"), "montage": info.get("montage"),
+             "category": category, "source_id": job.get("source_id") or _source_for(meta, mode, job, extra_meta),
              "live": bool(job.get("live")), "tags": [], "posts": []}
         if extra_meta:
             c.update({k: v for k, v in extra_meta.items() if k not in ("rights_gori", "series")})
+        if info.get("edit"):
+            c["length"] = int(round(montage.tl_duration(info["edit"]) / float(info["edit"].get("speed") or 1)))
         if rated:
             c.update({k: m[k] for k in ("rating", "grade", "verdict", "part") if k in m})
             c["why"] = m.get("why", "")

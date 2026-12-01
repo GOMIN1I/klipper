@@ -1,0 +1,52 @@
+{
+  "id": "static",
+  "name": "Статичный",
+  "order": 3,
+  "desc": "Спокойная картинка, субтитры и музыка. Без тряски и сложных эффектов.",
+  "categories": [],
+  "pairs": [
+    [
+      "natural",
+      "clean_caps"
+    ]
+  ],
+  "cuts": {
+    "mode": "none"
+  },
+  "motion": {
+    "zoom_base": 1.0,
+    "push_in": 0.0,
+    "zoom_every": 0,
+    "zoom_amount": 0,
+    "zoom_len": 0,
+    "shake_every": 0,
+    "shake_amount": 0,
+    "shake_len": 0,
+    "flash_first": false,
+    "glow_every": 0,
+    "glow_len": 0
+  },
+  "music": {
+    "auto": true,
+    "volume": 0.35,
+    "duck": 0.65,
+    "fade_in": 0.5,
+    "fade_out": 1.2
+  },
+  "orig_volume": 1.0,
+  "uniq": {
+    "mirror": false,
+    "speed": 1.0
+  },
+  "by_category": {
+    "stream": {
+      "pairs": [
+        [
+          "natural",
+          "pop_yellow"
+        ]
+      ]
+    }
+  },
+  "frame": "fit"
+}

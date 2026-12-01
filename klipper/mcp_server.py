@@ -308,13 +308,29 @@ def update_settings(changes: dict) -> dict:
 
 @server.tool(description="Список пресетов оформления (встроенные и свои).")
 def list_presets() -> list[dict]:
+    """Пресеты оформления (kind=look) и пресеты монтажа (kind=montage: Epic edit, Склейка с музыкой, Статичный)."""
     from . import presets
-    return presets.state(_store().settings())["items"]
+    from .engine import montage
+    out = [{**p, "kind": "look"} for p in presets.state(_store().settings())["items"]]
+    out += [{"id": p["id"], "name": p["name"], "desc": p.get("desc", ""), "kind": "montage",
+             "categories": p.get("categories", [])} for p in montage.presets().values()]
+    return out
 
 
 @server.tool(description="Применить пресет оформления по имени или id.")
-def apply_preset(name: str) -> dict:
+def apply_preset(name: str, clip_file: str = "") -> dict:
+    """Пресет оформления — в настройки. Пресет монтажа — либо перемонтировать клип clip_file,
+    либо (без clip_file) монтировать им все новые клипы ("auto" — снова подбирать по категории, "off" — без монтажа)."""
     from . import presets
+    from .engine import montage
+    mp = {p["id"]: p for p in montage.presets().values()}
+    hit = next((p for p in mp.values() if name in (p["id"], p["name"]) or p["name"].lower() == name.lower()), None)
+    if hit or name in ("auto", "off"):
+        if clip_file:
+            from .api import Api
+            return Api().montage_apply(clip_file, hit["id"] if hit else "static")
+        _store().save_settings({"montage_force": "" if name == "auto" else ("off" if name == "off" else hit["id"])})
+        return {"message": f"Монтаж новых клипов: {hit['name'] if hit else name}"}
     for p in _store().presets():
         if name in (p["id"], p["name"]) or p["name"].lower() == name.lower():
             presets.apply(p["id"])

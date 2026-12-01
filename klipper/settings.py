@@ -74,6 +74,8 @@ DEFAULTS: dict[str, Any] = {
     "live_quality": 720, "live_buffer_min": 20, "live_keep_full": False, "live_sensitivity": 6, "live_min_gap": 75,
     "live_max_per_hour": 12, "live_pre": 35, "live_post": 20,
     "updates_auto": True,
+    # монтаж (engine/montage.py): "" — пресет подбирается сам по категории, "off" — без монтажа, иначе id пресета
+    "montage_force": "", "montage_platform": "",
     # вкладка «Кино»
     "film": False, "film_rights_hint_shown": False, "film_audio_track": 0,
 }

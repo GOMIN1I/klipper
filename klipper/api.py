@@ -709,6 +709,165 @@ class Api:
               "remove": publish.remove_post}.get(action)
         return fn(pid) if fn else {"error": "неизвестное действие"}
 
+    # --- монтаж по пресетам и таймлайн ----------------------------------------------------------------
+    @safe
+    def montage_presets(self):
+        from .engine import montage, subrender
+        s = store().settings()
+        return {"items": [{k: p.get(k) for k in ("id", "name", "desc", "order", "builtin", "categories")}
+                          for p in montage.presets().values()],
+                "looks": {k: {"name": v.get("name", k)} for k, v in montage.looks().items()},
+                "styles": subrender.styles(), "categories": montage.CATEGORY_NAMES,
+                "default_for": {c: montage.preset_for(c) for c in montage.CATEGORY_NAMES},
+                "force": s.get("montage_force", ""), "platform": s.get("montage_platform", "")}
+
+    def _clip(self, file):
+        hit = store().find_clip(file)
+        if not hit:
+            raise ValueError("Клип не найден")
+        return hit[1]
+
+    @safe
+    def montage_apply(self, file, preset_id, keep_manual=True):
+        """«Другой пресет» одной кнопкой: перемонтаж без потери ручных правок."""
+        from .engine import montage
+        c = self._clip(file)
+        old = c.get("edit")
+        cat = c.get("category") or "video"
+        if not old:
+            base = montage.ensure_base(c)
+            if not base:
+                return {"error": "Исходник клипа удалён: перемонтировать не из чего"}
+            offset = max(0.0, c["start"] - montage.PAD)
+        else:
+            base, offset = old["src"], old.get("offset", max(0.0, c["start"] - montage.PAD))
+        if old and old.get("preset") != preset_id:
+            montage.record(cat, "switched_from", old.get("preset"))
+        montage.record(cat, "switched_to", preset_id)
+        edit = montage.build_edit(base=base, offset=offset, clip_start=c["start"], clip_end=c["end"],
+                                  words=c.get("words") or [], category=cat, preset_id=preset_id, seed=c.get("seed", 1),
+                                  keep=old if keep_manual else None)
+        events.emit("edit", file=file, state="rendering", frac=0)
+        montage.rerender(c, edit)
+        c = store().update_clip(file, edit=edit, montage={"preset": preset_id, "category": cat,
+                                "preset_name": montage.presets().get(preset_id, {}).get("name", preset_id)},
+                                length=int(round(montage.tl_duration(edit) / edit.get("speed", 1))))
+        events.emit("edit", file=file, state="done", frac=1)
+        return {"clip": clip_for_ui(c)}
+
+    @safe
+    def edit_load(self, file):
+        from .engine import montage, subrender
+        c = self._clip(file)
+        edit = c.get("edit")
+        if not edit or not Path(edit.get("src", "")).exists():
+            base = montage.ensure_base(c)
+            if not base:
+                return {"error": "Исходник клипа удалён: открыть в редакторе не получится"}
+            cat = c.get("category") or ("stream" if c.get("mode") == "twitch" else "video")
+            edit = montage.build_edit(base=base, offset=max(0.0, c["start"] - montage.PAD), clip_start=c["start"],
+                                      clip_end=c["end"], words=c.get("words") or [], category=cat,
+                                      preset_id=montage.preset_for(cat), seed=c.get("seed", 1))
+        base = Path(edit["src"])
+        mus = None
+        try:
+            from . import music
+            mus = music.get(edit.get("music", {}).get("track")) if edit.get("music", {}).get("track") else None
+        except Exception:  # noqa: BLE001
+            mus = None
+        return {"clip": {"file": file, "title": c.get("title") or (c.get("meta") or {}).get("title", ""),
+                         "thumb": clip_for_ui(c).get("thumb", "")},
+                "edit": edit, "proxy_url": server.media_url(montage.proxy(base)), "proxy_start": 0,
+                "waveform": montage.waveform(base), "beats": edit.get("beats", []), "music": mus,
+                "presets": [{"id": p["id"], "name": p["name"], "desc": p.get("desc", "")} for p in montage.presets().values()],
+                "styles": subrender.styles(), "looks": {k: {"name": v.get("name", k)} for k, v in montage.looks().items()}}
+
+    @safe
+    def edit_preset(self, file, preset_id, keep_manual=True):
+        from .engine import montage
+        c = self._clip(file)
+        old = c.get("edit") or {}
+        base = old.get("src") or montage.ensure_base(c)
+        cat = c.get("category") or "video"
+        edit = montage.build_edit(base=base, offset=old.get("offset", max(0.0, c["start"] - montage.PAD)),
+                                  clip_start=c["start"], clip_end=c["end"], words=c.get("words") or [], category=cat,
+                                  preset_id=preset_id, seed=c.get("seed", 1), keep=old if keep_manual else None)
+        lost = montage.manual_parts(old) if not keep_manual else []
+        warn = [f"Ручные правки ({', '.join(lost)}) заменятся автоматическими"] if lost else []
+        mus = None
+        try:
+            from . import music
+            mus = music.get(edit["music"]["track"]) if edit["music"].get("track") else None
+        except Exception:  # noqa: BLE001
+            pass
+        return {"edit": edit, "warnings": warn, "beats": edit.get("beats", []), "music": mus}
+
+    @safe
+    def edit_save(self, file, edit):
+        from .engine import media as med, montage
+        c = self._clip(file)
+        old = c.get("edit") or {}
+        e = montage.sanitize(edit, med.duration(edit.get("src", "")))
+        cat = c.get("category") or e.get("category") or "video"
+        old_ids = {f["id"]: f["type"] for f in old.get("fx", [])}
+        new_ids = {f.get("id"): f["type"] for f in e.get("fx", [])}
+        for fid, t in old_ids.items():
+            if fid not in new_ids:
+                montage.record(cat, "fx_deleted", fx_type=t)
+        for fid, t in new_ids.items():
+            if fid not in old_ids:
+                montage.record(cat, "fx_added", fx_type=t)
+        montage.record(cat, "kept", e.get("preset"))
+        if e.get("music", {}).get("track") and e["music"]["track"] != (old.get("music") or {}).get("track"):
+            try:
+                from . import music
+                if (old.get("music") or {}).get("track"):
+                    music.record_choice(old["music"]["track"], False)
+                music.record_choice(e["music"]["track"], True)
+            except Exception:  # noqa: BLE001
+                pass
+        events.emit("edit", file=file, state="rendering", frac=0)
+        try:
+            montage.rerender(c, e)
+        except Exception as ex:  # noqa: BLE001
+            events.emit("edit", file=file, state="error", message=str(ex)[:300])
+            raise
+        c = store().update_clip(file, edit=e, length=int(round(montage.tl_duration(e) / e.get("speed", 1))),
+                                montage={**(c.get("montage") or {}), "preset": e.get("preset"), "edited": True})
+        events.emit("edit", file=file, state="done", frac=1)
+        return {"clip": clip_for_ui(c)}
+
+    # --- музыка ----------------------------------------------------------------------------------------
+    @safe
+    def music_list(self, f=None):
+        from . import music
+        music.ensure_default_library()
+        return music.catalog(f or {})
+
+    @safe
+    def music_pick(self, category, platform=None, preset=None):
+        from . import music
+        return music.pick(category or "video", platform or None, preset or None) or {"error": "В библиотеке нет подходящих треков"}
+
+    @safe
+    def music_import(self, path=None):
+        from . import music
+        if not path:
+            path = osutil.pick_folder(str(Path.home() / "Music"))
+            if not path:
+                return {"cancel": True}
+        return music.import_folder(path)
+
+    @safe
+    def music_update(self, track_id, patch):
+        from . import music
+        return music.update(track_id, patch or {})
+
+    @safe
+    def music_remove(self, track_id):
+        from . import music
+        return music.remove(track_id)
+
     # --- сводка для главной ---------------------------------------------------------------------------
     @safe
     def dashboard(self):

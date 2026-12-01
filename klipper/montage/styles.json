@@ -1,0 +1,151 @@
+{
+  "_doc": "Стили субтитров. lines — вид строк (двухстрочный стиль: первая половина слов в строке 1, остальные в строке 2). font — файл из ui/fonts, weight — начертание вариативного шрифта, size — px при ширине кадра 1080, tracking — разрядка в em, case: upper|lower|as_is, glow — цвет свечения, glow_r — радиус, accent — цвет выделенного слова, karaoke — подсвечивать текущее слово.",
+  "glow_red": {
+    "name": "Красное свечение",
+    "karaoke": false,
+    "lines": [
+      {
+        "font": "Unbounded.ttf",
+        "css_family": "Unbounded",
+        "weight": "Bold",
+        "css_weight": 700,
+        "size": 73,
+        "tracking": 0.04,
+        "case": "upper",
+        "fill": "#FFFFFF",
+        "glow": "#FF2A3D",
+        "glow_r": 16,
+        "stroke": null,
+        "accent": "#FF3347"
+      }
+    ]
+  },
+  "tech_two": {
+    "name": "Техно, две строки",
+    "karaoke": false,
+    "lines": [
+      {
+        "font": "MontserratBlack.ttf",
+        "css_family": "MontserratBlack",
+        "weight": null,
+        "css_weight": 900,
+        "size": 66,
+        "tracking": 0.22,
+        "case": "upper",
+        "fill": "#FFFFFF",
+        "glow": "#FFFFFF",
+        "glow_r": 7,
+        "stroke": null,
+        "accent": "#FF4040"
+      },
+      {
+        "font": "Tektur.ttf",
+        "css_family": "Tektur",
+        "weight": "Bold",
+        "css_weight": 700,
+        "size": 70,
+        "tracking": 0.42,
+        "case": "upper",
+        "fill": "#FF4A4A",
+        "glow": "#FF1A1A",
+        "glow_r": 16,
+        "stroke": null,
+        "accent": "#FFFFFF"
+      }
+    ]
+  },
+  "neon_green": {
+    "name": "Неоновый зелёный",
+    "karaoke": false,
+    "lines": [
+      {
+        "font": "Exo2.ttf",
+        "css_family": "Exo 2",
+        "weight": "Black",
+        "css_weight": 900,
+        "size": 66,
+        "tracking": 0.2,
+        "case": "upper",
+        "fill": "#C8FFB8",
+        "glow": "#2BFF4E",
+        "glow_r": 16,
+        "stroke": null,
+        "accent": "#FFFFFF"
+      },
+      {
+        "font": "RAYDIS.ttf",
+        "css_family": "RAYDIS",
+        "weight": null,
+        "css_weight": 400,
+        "size": 73,
+        "tracking": 0.3,
+        "case": "upper",
+        "fill": "#A6FF8A",
+        "glow": "#1EFF47",
+        "glow_r": 18,
+        "stroke": null,
+        "accent": "#FFFFFF"
+      }
+    ]
+  },
+  "soft_white": {
+    "name": "Мягкий белый",
+    "karaoke": false,
+    "lines": [
+      {
+        "font": "Manrope.ttf",
+        "css_family": "Manrope",
+        "weight": "Bold",
+        "css_weight": 700,
+        "size": 68,
+        "tracking": 0.2,
+        "case": "lower",
+        "fill": "#FFFFFF",
+        "glow": "#FFFFFF",
+        "glow_r": 11,
+        "stroke": null,
+        "accent": "#7DFF8A"
+      }
+    ]
+  },
+  "pop_yellow": {
+    "name": "Слово за словом (жёлтый)",
+    "karaoke": true,
+    "lines": [
+      {
+        "font": "MontserratBlack.ttf",
+        "css_family": "MontserratBlack",
+        "weight": null,
+        "css_weight": 900,
+        "size": 74,
+        "tracking": 0.0,
+        "case": "upper",
+        "fill": "#FFFFFF",
+        "glow": null,
+        "glow_r": 0,
+        "stroke": "#000000",
+        "accent": "#FFE000"
+      }
+    ]
+  },
+  "clean_caps": {
+    "name": "Простые белые",
+    "karaoke": false,
+    "lines": [
+      {
+        "font": "MontserratBlack.ttf",
+        "css_family": "MontserratBlack",
+        "weight": null,
+        "css_weight": 900,
+        "size": 77,
+        "tracking": 0.02,
+        "case": "upper",
+        "fill": "#FFFFFF",
+        "glow": null,
+        "glow_r": 0,
+        "stroke": "#000000",
+        "accent": "#FFD43B"
+      }
+    ]
+  }
+}

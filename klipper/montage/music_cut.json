@@ -1,0 +1,76 @@
+{
+  "id": "music_cut",
+  "name": "Склейка с музыкой",
+  "order": 2,
+  "desc": "Склейки по ритму, разные стили субтитров, лёгкий зум и цветокор, музыка под категорию.",
+  "categories": [
+    "stream",
+    "video"
+  ],
+  "pairs": [
+    [
+      "cine_8k",
+      "soft_white"
+    ],
+    [
+      "natural",
+      "tech_two"
+    ],
+    [
+      "mono_cool",
+      "soft_white"
+    ],
+    [
+      "night_blue",
+      "glow_red"
+    ]
+  ],
+  "cuts": {
+    "mode": "beat",
+    "max_gap": 0.6,
+    "snap": 0.18
+  },
+  "motion": {
+    "zoom_base": 1.04,
+    "push_in": 0.04,
+    "zoom_every": 4,
+    "zoom_amount": 0.35,
+    "zoom_len": 1.2,
+    "shake_every": 0,
+    "shake_amount": 0,
+    "shake_len": 0,
+    "flash_first": false,
+    "glow_every": 0,
+    "glow_len": 0
+  },
+  "music": {
+    "auto": true,
+    "volume": 0.45,
+    "duck": 0.6,
+    "fade_in": 0.4,
+    "fade_out": 1.0
+  },
+  "orig_volume": 1.0,
+  "uniq": {
+    "mirror": false,
+    "speed": 1.03
+  },
+  "by_category": {
+    "film": {
+      "uniq": {
+        "mirror": true
+      }
+    },
+    "series": {
+      "uniq": {
+        "mirror": true
+      }
+    },
+    "game": {
+      "uniq": {
+        "mirror": true
+      }
+    }
+  },
+  "frame": "fill"
+}

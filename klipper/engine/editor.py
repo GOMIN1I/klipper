@@ -126,6 +126,17 @@ def rerender(file: str, top: str, bottom: str, mode: str, s0, e0, look, ws, cam)
     look = look if look is not None else c.get("look") or {}
     out = Path(file)
     tmp = out.with_name(out.stem + ".new.mp4")
+    if c.get("edit"):        # клип смонтирован пресетом — пересобираем монтаж с новыми границами и словами
+        from . import montage
+        info = montage.make(meta, None, {"start": start, "end": end, "peak": c.get("peak", start)}, s,
+                            "twitch" if mode == "twitch" else "video", tmp, c.get("seed", 1), None, (0.0, 1.0),
+                            c.get("category") or "video", (c.get("montage") or {}).get("preset"),
+                            words=[x for x in w if start - 5 <= x[0] <= end + 5])
+        tmp.replace(out)
+        render.thumb(out, 1.0, Path(c["thumb"]))
+        c = store().update_clip(file, start=start, end=end, t=start, words=w, edit=info["edit"],
+                                length=int(round(montage.tl_duration(info["edit"]) / info["edit"].get("speed", 1))))
+        return {"clip": clip_for_ui(c)}
     info = pipeline.render_clip(meta, None, {"start": start, "end": end, "peak": c.get("peak", start)}, s,
                                 "twitch" if mode == "twitch" else "video", tmp, c.get("seed", random.randrange(1 << 30)),
                                 top_text=top, bottom_text=bottom, look=look,

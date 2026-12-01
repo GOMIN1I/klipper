@@ -1,0 +1,81 @@
+{
+  "id": "epic",
+  "name": "Epic edit",
+  "order": 1,
+  "desc": "Максимум динамики: зумы и тряска в ритм музыки, свечение, зерно, чёткая картинка, стильные субтитры со свечением, phonk.",
+  "categories": [
+    "film",
+    "series",
+    "game"
+  ],
+  "pairs": [
+    [
+      "warm_red",
+      "glow_red"
+    ],
+    [
+      "cine_8k",
+      "tech_two"
+    ],
+    [
+      "night_blue",
+      "soft_white"
+    ],
+    [
+      "neon",
+      "neon_green"
+    ],
+    [
+      "mono_cool",
+      "soft_white"
+    ]
+  ],
+  "cuts": {
+    "mode": "beat",
+    "max_gap": 0.45,
+    "snap": 0.22
+  },
+  "motion": {
+    "zoom_base": 1.06,
+    "push_in": 0.05,
+    "zoom_every": 1,
+    "zoom_amount": 0.75,
+    "zoom_len": 0.55,
+    "shake_every": 3,
+    "shake_amount": 0.6,
+    "shake_len": 0.35,
+    "flash_first": true,
+    "glow_every": 2,
+    "glow_len": 0.6
+  },
+  "music": {
+    "auto": true,
+    "volume": 0.55,
+    "duck": 0.55,
+    "fade_in": 0.25,
+    "fade_out": 0.8
+  },
+  "orig_volume": 1.0,
+  "uniq": {
+    "mirror": true,
+    "speed": 1.04
+  },
+  "by_category": {
+    "stream": {
+      "pairs": [
+        [
+          "cine_8k",
+          "tech_two"
+        ],
+        [
+          "neon",
+          "neon_green"
+        ]
+      ],
+      "uniq": {
+        "mirror": false
+      }
+    }
+  },
+  "frame": "fill"
+}
