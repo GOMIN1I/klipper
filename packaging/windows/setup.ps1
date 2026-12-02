@@ -2,6 +2,9 @@
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Кириллица в имени пользователя (C:\Users\Артём): Python должен печатать пути в UTF-8, а консоль читать их так же.
+$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $App = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Data = Join-Path $env:APPDATA "Klipper"
 $Venv = Join-Path $Data "venv"
@@ -48,20 +51,67 @@ Write-Host "Python: $Py"
 $FfDir = Join-Path $Data "tools\ffmpeg"
 $FfExe = Join-Path $FfDir "bin\ffmpeg.exe"
 $HaveFf = (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and (Get-Command ffprobe -ErrorAction SilentlyContinue)
+
+# Скачивание с докачкой и повторами: curl.exe есть в Windows 10/11, иначе Invoke-WebRequest.
+function Get-File($url, $out) {
+    $curl = Join-Path $env:SystemRoot "System32\curl.exe"
+    if (Test-Path $curl) {
+        & $curl -L --fail --retry 5 --retry-delay 3 --retry-all-errors -C - --connect-timeout 20 -o $out $url 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -ne 0) { throw "curl код $LASTEXITCODE" }
+    } else {
+        Invoke-WebRequest $url -OutFile $out -UseBasicParsing
+    }
+}
+
+function Install-FfZip($zip) {
+    $tmp = Join-Path $env:TEMP "ffmpeg-klipper"
+    if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    $bin = Get-ChildItem $tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+    if (-not $bin) { throw "в архиве нет ffmpeg.exe" }
+    $root = $bin.Directory.Parent.FullName
+    if (Test-Path $FfDir) { Remove-Item -Recurse -Force $FfDir }
+    New-Item -ItemType Directory -Force -Path (Split-Path $FfDir) | Out-Null
+    Move-Item $root $FfDir
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
+
 if (-not $HaveFf -and -not (Test-Path $FfExe)) {
-    Say "Скачиваю ffmpeg (около 150 МБ)"
+    Say "Ставлю ffmpeg (около 100-150 МБ)"
     $zip = Join-Path $env:TEMP "ffmpeg-klipper.zip"
-    try {
-        Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
-        $tmp = Join-Path $env:TEMP "ffmpeg-klipper"
-        if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
-        Expand-Archive -Path $zip -DestinationPath $tmp -Force
-        $inner = Get-ChildItem $tmp -Directory | Select-Object -First 1
-        if (Test-Path $FfDir) { Remove-Item -Recurse -Force $FfDir }
-        New-Item -ItemType Directory -Force -Path (Split-Path $FfDir) | Out-Null
-        Move-Item $inner.FullName $FfDir
-        Remove-Item -Force $zip; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-    } catch { Fail "не получилось скачать ffmpeg. Проверь интернет и запусти Клиппер снова." }
+    $manual = Join-Path $App "ffmpeg.zip"
+    $done = $false
+    if (Test-Path $manual) {
+        try { Install-FfZip $manual; $done = $true } catch { Write-Host "ffmpeg.zip рядом с программой не подошёл: $_" -ForegroundColor Yellow }
+    }
+    $urls = @(
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+        "https://ghfast.top/https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+    )
+    $errs = @()
+    foreach ($u in $urls) {
+        if ($done) { break }
+        try {
+            Write-Host "Источник: $u"
+            if (Test-Path $zip) { Remove-Item -Force $zip }
+            Get-File $u $zip
+            Install-FfZip $zip
+            Remove-Item -Force $zip -ErrorAction SilentlyContinue
+            $done = $true
+        } catch {
+            $errs += "$u -> $_"
+            Write-Host "Не вышло, пробую другой источник..." -ForegroundColor Yellow
+        }
+    }
+    if (-not $done) {
+        $errs | Out-File -Append -Encoding utf8 $Log
+        Write-Host ""
+        Write-Host ($errs -join "`n") -ForegroundColor DarkGray
+        Fail ("не получилось скачать ffmpeg ни с одного источника (причины выше). Что можно сделать: " +
+              "1) отключить VPN/прокси или включить его, если сайт недоступен; " +
+              "2) скачать ffmpeg-release-essentials.zip с gyan.dev/ffmpeg/builds, переименовать в ffmpeg.zip, положить в папку " + $App + " и запустить Клиппер снова.")
+    }
 }
 
 # --- 3. Окружение и библиотеки ---------------------------------------------------------------------
@@ -74,7 +124,7 @@ $VPy = Join-Path $Venv "Scripts\python.exe"
 Say "Скачиваю библиотеки и нейросеть для речи (это самое долгое)"
 & $VPy -m pip install --upgrade pip *>> $Log
 & $VPy -m pip install -r (Join-Path $App "requirements-windows.txt") *>> $Log
-if ($LASTEXITCODE -ne 0) { Fail "не получилось скачать библиотеки. Проверь интернет и запусти Клиппер снова." }
+if ($LASTEXITCODE -ne 0) { Write-Host (Get-Content $Log -Tail 15 | Out-String) -ForegroundColor DarkGray; Fail "не получилось скачать библиотеки (последние строки журнала выше). Проверь интернет/VPN и запусти Клиппер снова." }
 
 # --- 4. Ярлыки ------------------------------------------------------------------------------------
 Say "Создаю ярлыки на рабочем столе и в меню Пуск"
