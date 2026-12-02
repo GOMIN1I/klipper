@@ -60,8 +60,12 @@ $HaveFf = (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and (Get-Command f
 function Get-File($url, $out) {
     $curl = Join-Path $env:SystemRoot "System32\curl.exe"
     if (Test-Path $curl) {
-        & $curl -L --fail --retry 5 --retry-delay 3 --retry-all-errors -C - --connect-timeout 20 -o $out $url 2>&1 | ForEach-Object { Write-Host $_ }
-        if ($LASTEXITCODE -ne 0) { throw "curl код $LASTEXITCODE" }
+        # -sS: без прогресс-бара (он идёт в stderr, а при ErrorActionPreference=Stop PowerShell принимает его за ошибку), но с текстом ошибки.
+        $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        $msg = & $curl -L --fail --retry 5 --retry-delay 3 --retry-all-errors -C - --connect-timeout 20 -sS -o $out $url 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $prev
+        if ($code -ne 0) { throw "curl код $code $($msg.Trim())" }
     } else {
         Invoke-WebRequest $url -OutFile $out -UseBasicParsing
     }
@@ -121,13 +125,17 @@ if (-not $HaveFf -and -not (Test-Path $FfExe)) {
 # --- 3. Окружение и библиотеки ---------------------------------------------------------------------
 if (-not (Test-Path (Join-Path $Venv "Scripts\python.exe"))) {
     Say "Создаю окружение программы"
+    $ErrorActionPreference = "Continue"
     & $Py -m venv $Venv *>> $Log
+    $ErrorActionPreference = "Stop"
     if ($LASTEXITCODE -ne 0) { Fail "не получилось создать окружение Python" }
 }
 $VPy = Join-Path $Venv "Scripts\python.exe"
 Say "Скачиваю библиотеки и нейросеть для речи (это самое долгое)"
+$ErrorActionPreference = "Continue"   # pip пишет предупреждения в stderr, это не ошибка
 & $VPy -m pip install --upgrade pip *>> $Log
 & $VPy -m pip install -r (Join-Path $App "requirements-windows.txt") *>> $Log
+$ErrorActionPreference = "Stop"
 if ($LASTEXITCODE -ne 0) { Write-Host (Get-Content $Log -Tail 15 | Out-String) -ForegroundColor DarkGray; Fail "не получилось скачать библиотеки (последние строки журнала выше). Проверь интернет/VPN и запусти Клиппер снова." }
 
 # --- 4. Ярлыки ------------------------------------------------------------------------------------
