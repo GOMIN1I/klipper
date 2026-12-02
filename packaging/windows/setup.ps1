@@ -94,8 +94,7 @@ if (-not $HaveFf -and -not (Test-Path $FfExe)) {
     }
     $urls = @(
         "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
-        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
-        "https://ghfast.top/https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
     )
     $errs = @()
     foreach ($u in $urls) {
