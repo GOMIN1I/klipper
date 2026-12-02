@@ -10,6 +10,10 @@ $Data = Join-Path $env:APPDATA "Klipper"
 $Venv = Join-Path $Data "venv"
 New-Item -ItemType Directory -Force -Path $Data | Out-Null
 $Log = Join-Path $Data "setup-log.txt"
+# %TEMP% бывает коротким именем 8.3 (C:\Users\12C2~1) и не открывается при кириллице в профиле: свои временные файлы держим в папке данных.
+$Tmp = Join-Path $Data "tmp"
+New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
+$env:TEMP = $Tmp; $env:TMP = $Tmp
 
 function Say($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 function Fail($t) { Write-Host ""; Write-Host "Ошибка: $t" -ForegroundColor Red; Write-Host "Журнал: $Log"; exit 1 }
@@ -37,7 +41,7 @@ function Find-Python {
 $Py = Find-Python
 if (-not $Py) {
     Say "Ставлю Python 3.12"
-    $inst = Join-Path $env:TEMP "python-3.12.8-amd64.exe"
+    $inst = Join-Path $Tmp "python-3.12.8-amd64.exe"
     try {
         Invoke-WebRequest "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" -OutFile $inst
         Start-Process -Wait -FilePath $inst -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1 Include_test=0"
@@ -64,7 +68,7 @@ function Get-File($url, $out) {
 }
 
 function Install-FfZip($zip) {
-    $tmp = Join-Path $env:TEMP "ffmpeg-klipper"
+    $tmp = Join-Path $Tmp "ffmpeg-klipper"
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Expand-Archive -Path $zip -DestinationPath $tmp -Force
     $bin = Get-ChildItem $tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
@@ -78,7 +82,7 @@ function Install-FfZip($zip) {
 
 if (-not $HaveFf -and -not (Test-Path $FfExe)) {
     Say "Ставлю ffmpeg (около 100-150 МБ)"
-    $zip = Join-Path $env:TEMP "ffmpeg-klipper.zip"
+    $zip = Join-Path $Tmp "ffmpeg-klipper.zip"
     $manual = Join-Path $App "ffmpeg.zip"
     $done = $false
     if (Test-Path $manual) {
