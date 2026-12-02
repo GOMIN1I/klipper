@@ -37,6 +37,19 @@ jobs:
           $src = Join-Path (Split-Path $d) 'Клиппер'
           if ($src -ne $d) { Move-Item $src $d }
           Get-ChildItem $d | Select-Object -First 30 | Format-Table Name
+      - name: Debug ffmpeg download (same curl flags as setup.ps1)
+        if: always()
+        shell: pwsh
+        run: |
+          $c = "$env:SystemRoot\System32\curl.exe"
+          & $c --version | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path C:\dbg | Out-Null
+          foreach ($u in @('https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip','https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip')) {
+            Write-Host "== $u"
+            & $c -L --fail --retry 5 --retry-delay 3 --retry-all-errors -C - --connect-timeout 20 -sS -o C:\dbg\f.zip $u
+            Write-Host "curl exit: $LASTEXITCODE; size: $((Get-Item C:\dbg\f.zip -ErrorAction SilentlyContinue).Length)"
+            Remove-Item C:\dbg\f.zip -Force -ErrorAction SilentlyContinue
+          }
       - name: First-run setup (setup.ps1) with test APPDATA
         shell: pwsh
         env: { PYTHONUTF8: '1' }
