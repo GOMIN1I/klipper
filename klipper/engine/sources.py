@@ -330,8 +330,26 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
             with yt_dlp.YoutubeDL(opts) as y:
                 d = y.extract_info(url, download=True)
         except Exception as e:  # noqa: BLE001
-            from ..jobs import UserError
-            raise UserError(friendly(e)) from e
+            if not section:
+                from ..jobs import UserError
+                raise UserError(friendly(e)) from e
+            # последний запасной путь: всю запись встроенным загрузчиком yt-dlp (без ffmpeg в сети), отрезок — локально
+            log.warning("отрезок через ffmpeg не скачался (%s), качаю запись целиком и режу у себя", e)
+            for p_ in folder.glob("video*"):
+                p_.unlink(missing_ok=True)
+            full = {k: v for k, v in opts.items() if k not in ("download_ranges", "force_keyframes_at_cuts")}
+            full.update(hls_prefer_native=True, outtmpl=str(folder / "full.%(ext)s"))
+            try:
+                with yt_dlp.YoutubeDL(full) as y:
+                    d = y.extract_info(url, download=True)
+                src = next(p_ for p_ in folder.glob("full.*") if p_.suffix not in (".part", ".ytdl"))
+                from . import media
+                media.ffmpeg("-ss", f"{section[0]:.3f}", "-i", str(src), "-t", f"{section[1] - section[0]:.3f}",
+                             "-c", "copy", "-movflags", "+faststart", str(folder / "video.mp4"))
+                src.unlink(missing_ok=True)
+            except Exception as e2:  # noqa: BLE001
+                from ..jobs import UserError
+                raise UserError(friendly(e2)) from e2
     files = [p for p in folder.glob("video.*") if p.suffix not in (".part", ".ytdl", ".json")]
     if not files:
         from ..jobs import UserError
