@@ -146,7 +146,7 @@ foreach ($dir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFo
     try {
         $lnk = $Shell.CreateShortcut((Join-Path $dir "Клиппер.lnk"))
         $lnk.TargetPath = $PyW
-        $lnk.Arguments = "-m klipper.app"
+        $lnk.Arguments = "-X utf8 -m klipper.app"
         $lnk.WorkingDirectory = $App
         if (Test-Path $Icon) { $lnk.IconLocation = $Icon }
         $lnk.Description = "Клиппер: нарезка видео в вертикальные клипы"

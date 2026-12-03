@@ -33,7 +33,7 @@ def transcribe(wav: Path, model: str = "small", lang: str = "ru", ctx=None, frac
     tmp = cache.with_suffix(".part")
     cmd = [sys.executable, "-m", "klipper.engine.whisper_worker", str(wav), str(tmp), model, lang or "auto",
            str(paths.WHISPER_MODELS)]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(paths.ROOT))
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(paths.ROOT), encoding="utf-8", errors="replace")
     try:
         for line in p.stdout:
             if ctx is None:

@@ -9,6 +9,11 @@ IS_MAC = sys.platform == "darwin"
 PLATFORM = "win" if IS_WIN else "mac" if IS_MAC else "linux"
 
 if IS_WIN:
+    # Windows пишет текст в кодировке системы (cp1251), и любой эмодзи в названии видео («🚨») ронял нарезку
+    # ('charmap' codec can't encode…). Свой код пишет UTF-8 явно (это проверяет тест), а дочерние процессы
+    # (распознавание речи, yt-dlp) запускаем в режиме UTF-8.
+    os.environ["PYTHONUTF8"] = "1"
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     # Без чёрных окон консоли у каждого ffmpeg/yt-dlp, когда программа запущена через pythonw.
     _Popen_init = subprocess.Popen.__init__
 

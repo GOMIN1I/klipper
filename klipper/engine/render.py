@@ -290,7 +290,7 @@ class HwEncoderFailed(RuntimeError):
 
 def run(cmd: list[str], ctx=None, dur: float = 0, label: str = "Собираю клип", frac=(0.0, 1.0)) -> None:
     cmd = cmd[:-1] + ["-progress", "pipe:1", "-stats_period", "0.5", cmd[-1]]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     try:
         for line in p.stdout:
             if ctx is not None and ctx.cancel.is_set():

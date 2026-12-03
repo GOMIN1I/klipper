@@ -133,7 +133,7 @@ def set_flags(sid: str, on: bool | None = None, auto: bool | None = None, words:
 def _mean_db(path: Path) -> float | None:
     try:
         r = subprocess.run([paths.FFMPEG, "-hide_banner", "-nostdin", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace")
         m = re.search(r"mean_volume: (-?[\d.]+) dB", r.stderr)
         return float(m.group(1)) if m else None
     except Exception:  # noqa: BLE001
@@ -143,7 +143,7 @@ def _mean_db(path: Path) -> float | None:
 def _duration(path: Path) -> float:
     try:
         r = subprocess.run([paths.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
         return float(r.stdout.strip())
     except Exception:  # noqa: BLE001
         return 1.0

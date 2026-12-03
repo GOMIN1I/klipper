@@ -1080,7 +1080,7 @@ def waveform(base: Path, step: float = 0.02) -> list[float]:
     import numpy as np
     cache = paths.CACHE / "montage_proxy" / (hashlib.md5(str(base).encode()).hexdigest()[:16] + ".wave.json")
     if cache.exists() and cache.stat().st_mtime >= base.stat().st_mtime:
-        return json.loads(cache.read_text())
+        return json.loads(cache.read_text(encoding="utf-8"))
     if not media.has_audio(base):
         return []
     r = subprocess.run([paths.FFMPEG, "-v", "error", "-i", str(base), "-ac", "1", "-ar", "8000", "-f", "f32le", "-"],
@@ -1094,7 +1094,7 @@ def waveform(base: Path, step: float = 0.02) -> list[float]:
     pk = (pk / (np.percentile(pk, 99) + 1e-6)).clip(0, 1)
     out = [round(float(v), 3) for v in pk]
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(out))
+    cache.write_text(json.dumps(out), encoding="utf-8")
     return out
 
 

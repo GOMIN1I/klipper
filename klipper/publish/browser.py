@@ -58,7 +58,7 @@ def _install_chromium() -> None:
         except Exception:  # noqa: BLE001
             cmd = [sys.executable, "-m", "playwright"]
         r = subprocess.run([*map(str, cmd), "install", "chromium"], env=env, capture_output=True, text=True,
-                           timeout=1800)
+                           timeout=1800, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             raise RuntimeError("Не удалось скачать браузер: " + (r.stderr or r.stdout or "")[-300:])
         emit("publish_progress", text="Браузер для публикации готов")
@@ -71,7 +71,7 @@ def launch(pw, profile: Path, headless: bool = True):
     mark = profile / ".klipper_channel"
     order = channels()
     try:
-        prev = mark.read_text().strip()
+        prev = mark.read_text(encoding="utf-8").strip()
         if prev in order:
             order = [prev] + [c for c in order if c != prev]
     except OSError:
@@ -83,7 +83,7 @@ def launch(pw, profile: Path, headless: bool = True):
         try:
             ctx = pw.chromium.launch_persistent_context(str(profile), channel=ch, **kw)
             try:
-                mark.write_text(ch)
+                mark.write_text(ch, encoding="utf-8")
             except OSError:
                 pass
             return ctx
@@ -98,7 +98,7 @@ def launch(pw, profile: Path, headless: bool = True):
     _install_chromium()
     ctx = pw.chromium.launch_persistent_context(str(profile), **kw)
     try:
-        mark.write_text("chromium")
+        mark.write_text("chromium", encoding="utf-8")
     except OSError:
         pass
     return ctx

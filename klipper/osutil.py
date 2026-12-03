@@ -26,7 +26,7 @@ def set_window(w) -> None:
 
 def _run(args, timeout=15, **kw):
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, **kw)
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, **kw, encoding="utf-8", errors="replace")
     except Exception:  # noqa: BLE001
         return None
 
@@ -170,7 +170,7 @@ def clipboard_set(text: str) -> bool:
     try:
         if IS_WIN:
             return _win_clip_set(text)
-        subprocess.run(["pbcopy"], input=text, text=True, timeout=3, check=True)
+        subprocess.run(["pbcopy"], input=text, text=True, timeout=3, check=True, encoding="utf-8", errors="replace")
         return True
     except Exception:  # noqa: BLE001
         return False

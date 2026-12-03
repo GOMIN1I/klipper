@@ -197,12 +197,12 @@ def fetch_extras(url: str, s: dict | None = None) -> dict:
     cache = paths.CACHE / ("extras_" + hashlib.md5(url.encode()).hexdigest()[:16] + ".json")
     try:
         if cache.exists():
-            return json.loads(cache.read_text())
+            return json.loads(cache.read_text(encoding="utf-8"))
         import yt_dlp
         with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True)) as y:
             d = y.extract_info(url, download=False)
         ex = extras_of(d or {})
-        cache.write_text(json.dumps(ex))
+        cache.write_text(json.dumps(ex), encoding="utf-8")
         return ex
     except Exception as e:  # noqa: BLE001
         log.info("extras unavailable: %s", e)
@@ -295,7 +295,7 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
     folder.mkdir(parents=True, exist_ok=True)
     meta_f = folder / "meta.json"
     if meta_f.exists():
-        meta = json.loads(meta_f.read_text())
+        meta = json.loads(meta_f.read_text(encoding="utf-8"))
         if Path(meta["path"]).exists():
             return meta
 
@@ -358,7 +358,7 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
             "uploader": d.get("uploader") or d.get("channel") or "", "id": d.get("id"),
             "extractor": (d.get("extractor_key") or "").lower(), "webpage_url": d.get("webpage_url") or url,
             "upload_date": d.get("upload_date") or "", **extras_of(d)}
-    meta_f.write_text(json.dumps(meta, ensure_ascii=False))
+    meta_f.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     return meta
 
 
@@ -407,7 +407,7 @@ def twitch_chat(vod_id: str, duration: float, ctx=None) -> list[float]:
     """Времена (сек) сообщений чата записи. Пусто, если Twitch не отдал — нарезка идёт без чата."""
     cache = paths.CACHE / f"chat_twitch_{vod_id}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        return json.loads(cache.read_text(encoding="utf-8"))
     times: list[float] = []
     cursor = None
     offset = 0
@@ -441,7 +441,7 @@ def twitch_chat(vod_id: str, duration: float, ctx=None) -> list[float]:
     except Exception as e:  # noqa: BLE001
         log.info("twitch chat unavailable: %s", e)
     if times:
-        cache.write_text(json.dumps(times))
+        cache.write_text(json.dumps(times), encoding="utf-8")
     return times
 
 
@@ -521,7 +521,7 @@ def moment_link(meta: dict, t: float) -> tuple[str, str]:
 
 
 def run(cmd: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
 
 
 def now() -> float:
