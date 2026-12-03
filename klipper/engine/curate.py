@@ -313,6 +313,14 @@ def pick(total: np.ndarray, parts: dict, duration: float, s: dict, an: dict, hin
         if not w:
             continue
         a, b, v = w
+        if mode != "twitch" and tr:     # видео/подкаст: с начала мысли и до точки, не с обрывка и не на полуслове
+            a2, b2 = scoring.snap_sentences(a, b, tr, min_len, float(s.get("length", 45)), c["lo"],
+                                            max(c["hi"], hi), c["peak"], slack=0.0)
+            if (a2, b2) != (round(a, 2), round(b, 2)) and not (blocked and adsmod.overlaps(a2, b2, blocked)):
+                v2 = virality.rate(sig, words.between(a2, b2), chat, a2, b2, mode=mode,
+                                   audience=heat.level(a2, b2) if heat.ok else None)
+                if v2["score"] >= v["score"] - 5:       # законченная мысль стоит пары баллов
+                    a, b, v = a2, b2, v2
         strength = min(1.0, float(total[c["i"]]) / ref)
         scored.append({**c, "start": a, "end": b, "viral": v, "rank": v["score"] + INTEREST_WEIGHT * strength + c["bonus"]})
     scored.sort(key=lambda x: -x["rank"])

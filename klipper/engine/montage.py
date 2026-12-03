@@ -209,7 +209,7 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     b0 = min(dur, m["end"] + PAD)
     fill = frame in ("fill", "stack") and mode != "twitch"        # нет вебки → кроп 9:16 вокруг героя
     stack = frame == "stack" and s.get("stack_cam", True)         # стример: вебка сверху, игра под ней
-    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema2' if frame == 'cinema' else '')}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
+    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema3' if frame == 'cinema' else '')}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     out = BASE_DIR / f"base_{key}.mp4"
     if not out.exists() and frame == "cinema":
@@ -310,7 +310,7 @@ def _cinema_base(meta: dict, a0: float, b0: float, out: Path, s: dict, ctx, frac
     else:
         bh = int(H * 0.25)
         fc = (f"{fg}[fg];[0:v]crop={aw}:{ah}:{ax}:{ay},scale=-2:{bh},crop={bh * 9 // 16 // 2 * 2}:{bh},"
-              f"gblur=sigma=10,scale={W}:{H},eq=brightness=-0.22:saturation=0.7,setsar=1,fps={FPS}[bg];"
+              f"gblur=sigma=10,scale={W}:{H},eq=brightness=-0.1:saturation=0.85,setsar=1,fps={FPS}[bg];"
               f"[bg][fg]overlay=0:{(H - fh) // 2},format=yuv420p[v]")
     tmp = out.with_name(out.stem + ".part.mp4")
     cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",

@@ -69,3 +69,6 @@ def tool(name: str) -> str | None:
 
 FFMPEG = tool("ffmpeg") or "ffmpeg"
 FFPROBE = tool("ffprobe") or "ffprobe"
+# папку ffmpeg — в PATH процесса: yt-dlp, streamlink и прочие ищут ffmpeg только там
+if Path(FFMPEG).is_file() and str(Path(FFMPEG).parent) not in os.environ.get("PATH", "").split(os.pathsep):
+    os.environ["PATH"] = str(Path(FFMPEG).parent) + os.pathsep + os.environ.get("PATH", "")

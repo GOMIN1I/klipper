@@ -110,6 +110,8 @@ class _Quiet:
 def _ydl_opts(s: dict | None = None, **extra) -> dict:
     o = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _Quiet(), "socket_timeout": 30, "retries": 5,
          "fragment_retries": 10, "concurrent_fragment_downloads": 8}
+    if Path(paths.FFMPEG).is_file():    # свой ffmpeg программы: yt-dlp сам ищет только в PATH (Windows, запуск из Finder)
+        o["ffmpeg_location"] = str(Path(paths.FFMPEG).parent)
     browser = (s or {}).get("cookies_browser")
     if browser:
         o["cookiesfrombrowser"] = (browser,)
@@ -215,6 +217,76 @@ def _format(max_height: int) -> str:
     return f"bv*[height<={h}]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b"
 
 
+def _hls_section(url: str, s: dict, section: tuple[float, float], max_height: int, folder: Path, ctx=None) -> dict | None:
+    """Отрезок записи из HLS-плейлиста (Twitch) без ffmpeg в сети: нужные куски качаем сами (requests, системный
+    прокси, повторы), ffmpeg только склеивает локальный файл. Раньше отрезок тянул сам ffmpeg по сети, и на Windows
+    он падал (код 429496…: обрыв/прокси). None — формат не HLS, пусть качает yt-dlp как обычно."""
+    import concurrent.futures as cf
+    import urllib.parse as up
+    import requests
+    import yt_dlp
+    from . import media
+    with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True)) as y:
+        d = y.extract_info(url, download=False)
+    fmts = [f for f in d.get("formats") or [] if "m3u8" in str(f.get("protocol") or "")
+            and f.get("vcodec") != "none" and (f.get("height") or 0) <= max_height]
+    if not fmts:
+        return None
+    f = max(fmts, key=lambda f: ((f.get("height") or 0), f.get("tbr") or 0))
+    hdr = {**(d.get("http_headers") or {}), **(f.get("http_headers") or {})}
+    sess = requests.Session()
+
+    def get(u: str) -> bytes:
+        last = None
+        for i in range(6):
+            try:
+                r = sess.get(u, headers=hdr, timeout=(15, 60))
+                r.raise_for_status()
+                return r.content
+            except Exception as e:  # noqa: BLE001
+                last = e
+                time.sleep(1 + i * 2)
+        raise last
+
+    text = get(f["url"]).decode("utf-8", "replace")
+    a, b = section
+    t, dur, segs, init = 0.0, 0.0, [], None
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if ln.startswith("#EXTINF:"):
+            dur = float(ln[8:].split(",")[0] or 0)
+        elif ln.startswith("#EXT-X-MAP:"):
+            m = re.search(r'URI="([^"]+)"', ln)
+            init = up.urljoin(f["url"], m.group(1)) if m else None
+        elif ln and not ln.startswith("#"):
+            if t + dur > a and t < b:
+                segs.append((t, up.urljoin(f["url"], ln)))
+            t += dur
+    if not segs:
+        return None
+    t0 = segs[0][0]
+    parts: list[bytes | None] = [None] * len(segs)
+    done = 0
+    with cf.ThreadPoolExecutor(8) as ex:
+        futs = {ex.submit(get, u): i for i, (_, u) in enumerate(segs)}
+        for fu in cf.as_completed(futs):
+            parts[futs[fu]] = fu.result()
+            done += 1
+            if ctx is not None:
+                ctx.progress("Скачиваю видео", 0.3 * done / len(segs))
+    raw = folder / "video.part.ts"
+    with open(raw, "wb") as fh:
+        if init:
+            fh.write(get(init))
+        for p_ in parts:
+            fh.write(p_)
+    out = folder / "video.mp4"
+    media.ffmpeg("-ss", f"{max(0.0, a - t0):.3f}", "-i", str(raw), "-t", f"{b - a:.3f}", "-c", "copy",
+                 "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart", str(out))
+    raw.unlink(missing_ok=True)
+    return d
+
+
 def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = None, max_height: int = 1080) -> dict:
     """Скачивает видео в кэш (повторно не качает). -> {path, title, duration, uploader, id, chat}"""
     import yt_dlp
@@ -240,16 +312,26 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
                      extractor_retries=5,
                      format=_format(max_height),
                      merge_output_format="mp4", writesubtitles=False)
+    d = None
     if section:
+        try:
+            d = _hls_section(url, s, section, max_height, folder, ctx)
+        except Exception as e:  # noqa: BLE001
+            log.warning("отрезок HLS своим способом не вышел (%s), качаю через yt-dlp", e)
+            for p_ in folder.glob("video.*"):
+                p_.unlink(missing_ok=True)
+            d = None
+    if section and d is None:
         from yt_dlp.utils import download_range_func
         opts["download_ranges"] = download_range_func(None, [section])
         opts["force_keyframes_at_cuts"] = False
-    try:
-        with yt_dlp.YoutubeDL(opts) as y:
-            d = y.extract_info(url, download=True)
-    except Exception as e:  # noqa: BLE001
-        from ..jobs import UserError
-        raise UserError(friendly(e)) from e
+    if d is None:
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                d = y.extract_info(url, download=True)
+        except Exception as e:  # noqa: BLE001
+            from ..jobs import UserError
+            raise UserError(friendly(e)) from e
     files = [p for p in folder.glob("video.*") if p.suffix not in (".part", ".ytdl", ".json")]
     if not files:
         from ..jobs import UserError

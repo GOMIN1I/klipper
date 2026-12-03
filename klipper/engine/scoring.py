@@ -185,6 +185,70 @@ def _snap_end(t: float, tr: dict | None, quiet: list[tuple[float, float]], limit
     return best
 
 
+WEAK_HEAD = re.compile(r"^(и|а|но|потому|поэтому|так что|то есть|ну|да|ага|угу|это|потом|тоже|ещё|еще)\b", re.I)
+
+
+def sentences(tr: dict | None) -> list[dict]:
+    """Слова транскрипта → предложения: рвём на . ! ? … или паузе > 0,8 с.
+    {a, b, head, tail, n, full}: full — перед фразой закончилось предложение (а не просто пауза)."""
+    words = []
+    for seg in (tr or {}).get("segments", []):
+        words += [(float(w[0]), float(w[1]), str(w[2]).strip()) for w in seg.get("words") or [] if str(w[2]).strip()]
+    words.sort()
+    out, cur = [], []
+    for w in words:
+        gap = w[0] - cur[-1][1] if cur else 0.0
+        # пауза > 0,8 с — граница; в длинном куске без знаков (распознавание не расставило точки) хватает 0,35 с
+        if cur and (gap > 0.8 or (gap > 0.35 and cur[-1][1] - cur[0][0] > 8)):
+            out.append(cur)
+            cur = []
+        cur.append(w)
+        if re.search(r"[.!?…]$", w[2]):
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    res = []
+    for i, c in enumerate(out):
+        full = i == 0 or bool(re.search(r"[.!?…]$", out[i - 1][-1][2]))
+        res.append({"a": c[0][0], "b": c[-1][1], "head": c[0][2], "tail": c[-1][2], "n": len(c), "full": full,
+                    "prev": out[i - 1][-1][1] if i else 0.0, "next": out[i + 1][0][0] if i + 1 < len(out) else 1e9})
+    return res
+
+
+def snap_sentences(start: float, end: float, tr: dict | None, min_len: float, max_len: float,
+                   lo: float = 0.0, hi: float = 1e9, peak: float | None = None, slack: float = 6.0) -> tuple[float, float]:
+    """Клип начинается с начала законченной мысли (лучше с вопроса, не с «и/а/потом…», не с обрывка «…»)
+    и кончается на конце фразы — без обрыва на полуслове."""
+    sn = sentences(tr)
+    if not sn:
+        return start, end
+    cands = [x for x in sn if start - 10 <= x["a"] <= start + 4 and x["a"] >= lo]
+    if peak is not None:            # пик (то, ради чего клип) всегда внутри
+        cands = [x for x in cands if x["a"] <= peak - 2]
+    if cands:
+        def cost(x):
+            c = abs(x["a"] - start) + (0.5 * (x["a"] - start) if x["a"] > start else 0)
+            if WEAK_HEAD.match(x["head"]):
+                c += 3.0
+            if not x["full"]:
+                c += 2.5            # фразу разорвала пауза — это середина мысли
+            if x["tail"].endswith(("...", "…")) or x["n"] < 2:
+                c += 2.0            # обрывок
+            if x["tail"].endswith("?"):
+                c -= 1.5            # вопрос — готовый хук
+            return c
+        x = min(cands, key=cost)
+        start = max(lo, x["prev"] + 0.03, x["a"] - 0.15)
+    ends = [x for x in sn if (peak is None or x["b"] >= peak + 2) and min_len <= x["b"] - start <= max_len + slack and x["b"] <= hi
+            and not x["tail"].endswith(("...", "…", ","))]
+    if ends:
+        x = min(ends, key=lambda e: abs(e["b"] - end) + (0 if e["b"] >= end else 1.0)
+                + (0 if re.search(r"[.!?…]$", e["tail"]) else 3.0))      # лучше на точке
+        end = min(hi, x["next"] - 0.03, x["b"] + 0.3)
+    return round(start, 2), round(end, 2)
+
+
 def pick_moments(total: np.ndarray, parts: dict, duration: float, s: dict, tr: dict | None,
                  quiet: list[tuple[float, float]], used: list[tuple[float, float]] | None = None,
                  span: tuple[float, float] | None = None, mode: str = "twitch") -> tuple[list[dict], bool]:
@@ -229,6 +293,7 @@ def pick_moments(total: np.ndarray, parts: dict, duration: float, s: dict, tr: d
             end = start + max_len
         if end - start < min_len:
             end = min(duration, start + min_len)
+        start, end = snap_sentences(start, end, tr, min_len, max_len, lo, hi, peak)
         score[(t >= peak - gap / 2) & (t <= peak + gap / 2)] = -1
         for a, b in taken:                     # соседний клип: подрезаем, а не выбрасываем
             if a <= start < b:

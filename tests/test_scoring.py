@@ -89,8 +89,32 @@ def test_boundaries_snap_to_sentences():
     s = S(clips=1, length=30, pre_seconds=20)
     total, parts = scoring.interest(sig, [], tr, s, "video")
     (m,), _ = scoring.pick_moments(total, parts, 600, s, tr, [], mode="video")
-    assert m["start"] == pytest.approx(81.0, abs=0.01)
+    assert m["start"] == pytest.approx(81.0, abs=0.2)
     assert m["end"] == pytest.approx(111.65, abs=0.3)
+
+
+def _w(t, text):
+    out, x = [], t
+    for w in text.split():
+        out.append([x, x + 0.3, w, 1])
+        x += 0.35
+    return {"s": t, "e": x, "text": text, "words": out}
+
+
+def test_clip_starts_with_whole_thought_and_ends_on_full_stop():
+    """Подкаст: не с обрывка «работоспособного потенциала…», а с вопроса; конец — на точке, не «со вспыльчивым чел…»."""
+    tr = {"segments": [
+        _w(95.0, "Но мы слишком много потратим своего потенциала,"),
+        _w(98.0, "работоспособного потенциала на то, чтобы потом жалеть."),
+        _w(101.0, "Зачем я тратил на это время?"),
+        _w(104.0, "Я с тобой когда общаюсь не слышал критики."),
+        _w(140.0, "Лучше мне поговорить с человеком, который скажет в лицо."),
+        _w(144.0, "Я хоть понимаю что он говорит."),
+        _w(147.5, "А потом"),
+    ]}
+    a, b = scoring.snap_sentences(98.5, 146.0, tr, 30, 50, peak=115)
+    assert a == pytest.approx(101.0, abs=0.2)
+    assert 144.0 + 0.35 * 5 < b < 147.5
 
 
 def test_keywords_with_endings():

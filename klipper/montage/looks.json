@@ -153,8 +153,8 @@
       "bh": -0.02
     },
     "smooth": 0.2,
-    "sharpen": 1.15,
-    "clarity": 0.7,
+    "sharpen": 0.8,
+    "clarity": 0.45,
     "bloom": 0.32,
     "grain": 3,
     "vignette": 0.4
@@ -176,8 +176,8 @@
       "bh": -0.02
     },
     "smooth": 0.2,
-    "sharpen": 1.0,
-    "clarity": 0.6,
+    "sharpen": 0.8,
+    "clarity": 0.45,
     "bloom": 0.3,
     "grain": 4,
     "vignette": 0.45
@@ -198,108 +198,106 @@
       "bh": -0.04
     },
     "smooth": 0.2,
-    "sharpen": 1.1,
-    "clarity": 0.65,
+    "sharpen": 0.8,
+    "clarity": 0.45,
     "bloom": 0.36,
     "grain": 4,
     "vignette": 0.45
   },
   "edit_red_drama": {
-    "name": "Эдит: красная драма (как Ezhmo)",
-    "saturation": 0.85,
-    "contrast": 1.15,
-    "brightness": -0.03,
-    "gamma": 0.95,
+    "name": "Эдит: тёплая драма (как Ezhmo)",
+    "saturation": 1.0,
+    "contrast": 1.08,
+    "brightness": 0.0,
+    "gamma": 1.0,
     "balance": {
-      "rs": 0.04,
-      "gs": -0.02,
-      "bs": -0.03,
-      "rm": 0.16,
-      "gm": -0.05,
-      "bm": -0.09,
-      "rh": 0.08,
-      "gh": -0.02,
-      "bh": -0.07
+      "rs": -0.02,
+      "bs": 0.03,
+      "rm": 0.08,
+      "gm": -0.01,
+      "bm": -0.06,
+      "rh": 0.04,
+      "bh": -0.04
     },
-    "smooth": 0.1,
-    "sharpen": 1.2,
-    "clarity": 0.78,
-    "bloom": 0.16,
+    "smooth": 0.08,
+    "sharpen": 0.55,
+    "clarity": 0.33,
+    "bloom": 0.12,
     "grain": 2,
-    "vignette": 0.55,
+    "vignette": 0.3,
     "curve": [
       [
         0,
         0
       ],
       [
-        0.12,
-        0.02
+        0.06,
+        0.025
       ],
       [
-        0.35,
-        0.22
+        0.25,
+        0.21
       ],
       [
-        0.65,
-        0.6
+        0.5,
+        0.5
       ],
       [
-        0.9,
-        0.88
+        0.8,
+        0.83
       ],
       [
         1,
-        0.95
+        0.98
       ]
     ]
   },
   "edit_dark_teal": {
-    "name": "Эдит: тёмный бирюзовый (как Финал)",
-    "saturation": 0.7,
-    "contrast": 1.15,
-    "brightness": -0.03,
-    "gamma": 0.95,
+    "name": "Эдит: бирюзовый кинолук (как Финал)",
+    "saturation": 0.9,
+    "contrast": 1.08,
+    "brightness": 0.0,
+    "gamma": 1.0,
     "balance": {
-      "rs": -0.04,
-      "gs": 0.02,
+      "rs": -0.05,
+      "gs": 0.01,
       "bs": 0.05,
-      "rm": -0.07,
-      "gm": 0.01,
-      "bm": 0.04,
-      "rh": 0.04,
+      "rm": -0.03,
+      "bm": 0.02,
+      "rh": 0.05,
+      "gh": 0.01,
       "bh": -0.03
     },
-    "smooth": 0.1,
-    "sharpen": 1.2,
-    "clarity": 0.78,
-    "bloom": 0.14,
+    "smooth": 0.08,
+    "sharpen": 0.55,
+    "clarity": 0.33,
+    "bloom": 0.1,
     "grain": 2,
-    "vignette": 0.55,
+    "vignette": 0.3,
     "curve": [
       [
         0,
         0
       ],
       [
-        0.12,
-        0.02
+        0.06,
+        0.025
       ],
       [
-        0.35,
-        0.2
+        0.25,
+        0.21
       ],
       [
-        0.65,
-        0.58
+        0.5,
+        0.5
       ],
       [
-        0.9,
-        0.86
+        0.8,
+        0.83
       ],
       [
         1,
-        0.94
+        0.98
       ]
     ]
   }
