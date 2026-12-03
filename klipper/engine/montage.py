@@ -1,4 +1,4 @@
-"""Монтаж шортса по пресету (klipper/montage/*.json): Epic edit, Склейка с музыкой, Статичный.
+"""Монтаж шортса по пресету (klipper/montage/*.json): Фильмы и сериалы (эдит), Стример, Реакция, Подкаст, Склейка с музыкой, Статичный.
 
 Как устроено:
   1. «База» — клип 9:16 из исходника с раскладкой кадра (вебка, размытый фон и т.п.), без надписей и эффектов,
@@ -89,7 +89,11 @@ def save_user_preset(preset: dict) -> dict:
     return presets()[pid]
 
 
+LEGACY = {"film_edit": "epic"}       # «Кино-эдит» слит с «Фильмы и сериалы» (2.6)
+
+
 def _resolved(preset_id: str, category: str) -> dict:
+    preset_id = LEGACY.get(preset_id, preset_id)
     p = presets().get(preset_id) or presets()["music_cut"]
     over = (p.get("by_category") or {}).get(category) or {}
     out = json.loads(json.dumps(p))
@@ -540,6 +544,7 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
     bw = [[w[0] - offset, w[1] - offset, w[2]] for w in words]
     cuts = p.get("cuts") or {}
     dialog = cuts.get("mode") == "dialog"
+    sp = float((p.get("uniq") or {}).get("speed", 1.0) or 1.0)
     if payoff_end is None and keep and (keep.get("dialog") or {}).get("payoff_end") is not None:
         payoff_end = keep["dialog"]["payoff_end"] + offset
     drop_base = None            # время базы, где начинается кульминация
@@ -561,8 +566,8 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
     drop_tl = None
     if dialog and drop_base is not None:
         drop_tl = sum(min(sg[1], drop_base) - sg[0] for sg in segs if sg[0] < drop_base)
-        if track and track.get("drop") is not None:
-            m_start = max(0.0, float(track["drop"]) - drop_tl)
+        if track and track.get("drop") is not None:      # видео ускорено в sp раз: на экране drop_tl/sp
+            m_start = max(0.0, float(track["drop"]) - drop_tl / sp)
             beats, strong = _music_beats(track, m_start, est_len + 2)
     elif beats:       # музыка начинается ровно на долю
         first = beats[0]
@@ -570,7 +575,6 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
         beats = [x - first for x in beats if x - first >= 0]
         strong = [x - first for x in strong if x - first >= 0]
     # музыка играет с обычной скоростью, а видео ускорено: доля музыки в момент t звучит на таймлайне в t·speed
-    sp = 1.0 if dialog else float((p.get("uniq") or {}).get("speed", 1.0) or 1.0)
     beats = [x * sp for x in beats]
     strong = [x * sp for x in strong]
     if cuts.get("mode") == "beat" and not (keep and any(sg.get("manual") for sg in keep.get("segments", []))):
@@ -680,7 +684,7 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
         "sub_cy": 1290 if p.get("frame") == "stack" else int(H * float(p.get("sub_y", 0.48))),
         "censor": bool(p.get("censor", False)),
         "zoom_base": mo.get("zoom_base", 1.0), "push_in": mo.get("push_in", 0.0),
-        "speed": 1.0 if dialog else uq.get("speed", 1.0),
+        "speed": uq.get("speed", 1.0),
         "beats": [round(x, 3) for x in beats if x <= dur + 0.5],
     })
     # надпись-хук сверху: у стримера (вебка+игра) кадр уезжает вниз на HOOK_SHIFT, надпись стоит в освободившейся

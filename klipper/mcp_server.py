@@ -111,7 +111,7 @@ def _resolve_mode(source: str, mode: str) -> tuple[str, dict]:
     "Нарезать видео в вертикальные клипы 9:16 с субтитрами. source — ссылка (YouTube, VK, Rutube, TikTok, "
     "запись Twitch/Kick) или путь к файлу/папке сериала. mode: auto | stream | video | film | parts "
     "(parts — всё видео по частям с оценкой 1–10). start/end — только отрезок, в секундах. "
-    "montage — пресет монтажа: streamer (вебка+игра, минимум эффектов), epic, film_edit, music_cut, static, off или auto. "
+    "montage — пресет монтажа: streamer (вебка+игра, минимум эффектов), epic (фильмы и сериалы: эдит с хуком и дропом), react, podcast, music_cut, static, off или auto. "
     "Долгая операция: от минуты до десятков минут. Возвращает список готовых клипов с путями."))
 async def cut_video(source: str, ctx: Context, mode: str = "auto", clips: int | None = None,
                     min_seconds: int | None = None, max_seconds: int | None = None,
@@ -323,7 +323,7 @@ def update_settings(changes: dict) -> dict:
 
 @server.tool(description="Список пресетов оформления (встроенные и свои).")
 def list_presets() -> list[dict]:
-    """Пресеты оформления (kind=look) и пресеты монтажа (kind=montage: Epic edit, Склейка с музыкой, Статичный)."""
+    """Пресеты оформления (kind=look) и пресеты монтажа (kind=montage: Фильмы и сериалы, Стример, Склейка с музыкой, Статичный)."""
     from . import presets
     from .engine import montage
     out = [{**p, "kind": "look"} for p in presets.state(_store().settings())["items"]]

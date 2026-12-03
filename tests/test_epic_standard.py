@@ -69,3 +69,17 @@ def test_forced_epic_does_not_apply_to_streams(monkeypatch):
     monkeypatch.setattr(montage, "store", lambda: S())
     assert montage.preset_for("film") == "epic"
     assert montage.preset_for("stream") != "epic"
+
+
+def test_music_drop_lands_on_payoff_with_speedup(monkeypatch):
+    """Видео ускорено ×1.03: дроп трека всё равно ровно на конце развязки (на экране)."""
+    track = {"id": "t", "title": "x", "drop": 30.0}
+    monkeypatch.setattr(montage, "_music_for", lambda *a, **k: track)
+    monkeypatch.setattr(montage, "_music_beats", lambda tr, start, length: ([], []))
+    words = [[10 + i * 0.4, 10.3 + i * 0.4, f"слово{i}"] for i in range(20)] + [[18.0, 18.4, "Конец."]]
+    e = montage.build_edit(base="/x.mp4", offset=6.0, clip_start=10, clip_end=30, words=words, category="film",
+                           preset_id="epic", seed=3, payoff_end=18.4)
+    sp = e["speed"]
+    assert sp > 1.0 and e["mirror"]
+    on_screen = e["dialog"]["drop_t"] / sp
+    assert abs((30.0 - e["music"]["start"]) - on_screen) < 0.01

@@ -71,7 +71,8 @@ def test_subtitle_render_two_lines():
 def test_streamer_and_film_presets_exist():
     from klipper.engine import montage
     ps = montage.presets()
-    assert {"streamer", "film_edit", "epic"} <= set(ps)
+    assert {"streamer", "epic"} <= set(ps) and "film_edit" not in ps
+    assert montage._resolved("film_edit", "film")["id"] == "epic"      # старые клипы с «Кино-эдитом»
     assert montage.DEFAULT_FOR["stream"] == "streamer" and montage.DEFAULT_FOR["video"] == "streamer"
     assert ps["streamer"]["cuts"]["mode"] == "none" and ps["streamer"]["music"]["auto"] is False
     assert not ps["streamer"]["motion"]["shake_every"] and not ps["streamer"]["motion"]["glow_every"]
