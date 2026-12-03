@@ -207,9 +207,9 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     dur = meta.get("duration") or media.duration(meta["path"]) or (m["end"] + PAD)
     a0 = max(0.0, m["start"] - PAD)
     b0 = min(dur, m["end"] + PAD)
-    fill = frame in ("fill", "stack") and mode != "twitch"        # нет вебки → кроп 9:16 вокруг героя
+    fill = frame in ("fill", "stack", "react") and mode != "twitch"   # нет вебки → кроп 9:16 вокруг героя
     stack = frame == "stack" and s.get("stack_cam", True)         # стример: вебка сверху, игра под ней
-    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema3' if frame == 'cinema' else '')}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
+    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema3' if frame == 'cinema' else ('react2' if frame == 'react' else ''))}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     out = BASE_DIR / f"base_{key}.mp4"
     if not out.exists() and frame == "cinema":
@@ -218,6 +218,11 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     if not out.exists() and frame == "footage":
         _footage_base(meta, a0, b0, out, s, seed, ctx, frac, footage_kind)
         return out, a0
+    if not out.exists() and frame == "react":
+        cam = find_webcam(Path(meta["path"]), a0, b0)
+        if cam:      # реакция: вся вебка сверху, фильм снизу — половина на половину, как у топовых нарезок
+            _react_base(meta, a0, b0, out, s, cam, ctx, frac)
+            return out, a0
     if not out.exists() and stack:
         cam = find_webcam(Path(meta["path"]), a0, b0)
         if cam:      # стример: вебка отдельно сверху, игра под ней, а не кроп 9:16 вокруг лица
@@ -348,6 +353,94 @@ def _footage_base(meta: dict, a0: float, b0: float, out: Path, s: dict, seed: in
     fc = f"{top};{bot};[{first}][{second}]vstack=inputs=2,format=yuv420p[v]"
     cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "0:a?", "-t", f"{b0 - a0:.3f}", "-c:a", "aac", "-b:a", "192k",
             "-ar", "48000", *render.encoder_args("14M", "18M"), "-movflags", "+faststart", str(tmp)]
+    render.run(cmd, ctx, b0 - a0, "Готовлю кадр", (frac[0], frac[1]))
+    tmp.replace(out)
+
+
+def _film_rect(src: Path, a: float, b: float, cam: dict) -> tuple[int, int, int, int]:
+    """Где на экране стрима сам фильм (x, y, w, h в пикселях исходника): без чёрных полос и без вебки.
+    Вебку закрашиваем и ищем светлое по кадрам отрезка: полоса — то, что тёмное во всех кадрах."""
+    import numpy as np
+    w0, h0, _ = media.probe_video(src)
+    rows = cols = None
+    for k in range(8):
+        f = media.frame_at(src, a + (b - a) * (k + 0.5) / 8, 480)
+        if f is None:
+            continue
+        g = f.mean(axis=2)
+        fh, fw = g.shape
+        g[int(cam["y"] * fh):int((cam["y"] + cam["h"]) * fh) + 2, int(cam["x"] * fw):int((cam["x"] + cam["w"]) * fw) + 2] = 0
+        if g.mean() < 10:
+            continue
+        r, c = g.max(axis=1) > 28, g.max(axis=0) > 28
+        rows = r if rows is None else rows | r
+        cols = c if cols is None else cols | c
+    if rows is None or not rows.any() or not cols.any():
+        return (0, 0, w0, h0)
+    ri, ci = np.where(rows)[0], np.where(cols)[0]
+    sy, sx = h0 / len(rows), w0 / len(cols)
+    y = int(ri[0] * sy)
+    y1 = int((ri[-1] + 1) * sy)
+    x = int(ci[0] * sx)
+    x1 = int((ci[-1] + 1) * sx)
+    y = y + 2 if y > h0 * 0.03 else 0                 # у полос — с запасом, мелочь не режем
+    y1 = y1 - 2 if y1 < h0 * 0.97 else h0
+    x = x + 2 if x > w0 * 0.03 else 0
+    x1 = x1 - 2 if x1 < w0 * 0.97 else w0
+    if x1 - x < w0 * 0.4 or y1 - y < h0 * 0.35:
+        return (0, 0, w0, h0)
+    return (x, y, (x1 - x) // 2 * 2, (y1 - y) // 2 * 2)
+
+
+def _react_base(meta: dict, a0: float, b0: float, out: Path, s: dict, cam: dict, ctx, frac) -> None:
+    """Стример смотрит фильм: сверху вебка целиком (лицо крупно, но не обрезано), снизу фильм без полос
+    и без вебки, кроп вокруг героев. Стык ровно посередине — там же стоят субтитры."""
+    from . import facecam
+    src = Path(meta["path"])
+    w0, h0, _ = media.probe_video(src)
+    half = H // 2
+    enh = bool(s.get("enhance", True))
+    # верх: вебка, кроп под 9:8 по центру (немного по бокам, голова целиком)
+    cx, cy = int(cam["x"] * w0), int(cam["y"] * h0)
+    cw, ch = int(cam["w"] * w0) // 2 * 2, int(cam["h"] * h0) // 2 * 2
+    ins = max(2, int(min(cw, ch) * 0.01))             # рамка оверлея не попадает в кадр
+    cx, cy, cw, ch = cx + ins, cy + ins, (cw - 2 * ins) // 2 * 2, (ch - 2 * ins) // 2 * 2
+    if cw / ch > W / half:
+        nw = int(ch * W / half) // 2 * 2
+        cx, cw = cx + (cw - nw) // 2, nw
+    else:
+        nh = int(cw * half / W) // 2 * 2
+        cy, ch = cy + int((ch - nh) * 0.3), nh      # лишнее срезаем больше снизу: над головой места мало
+    top = (f"[0:v]crop={cw}:{ch}:{cx}:{cy},{render.upscale_scale(W, half, half / max(1, ch), enh)},"
+           f"setsar=1,fps={FPS}[top]")
+    # низ: фильм без вебки, кроп 9:8 во всю высоту фильма вокруг лиц
+    fx, fy, fw, fh = _film_rect(src, a0, b0, cam)
+    camx1, camy1 = int((cam["x"] + cam["w"]) * w0), int((cam["y"] + cam["h"]) * h0)
+    bw = min(fw, int(fh * W / half)) // 2 * 2
+    lo, hi = fx, fx + fw - bw
+    if camy1 > fy + fh * 0.15 and cam["x"] < 0.5 and camx1 <= fx + fw - bw:
+        lo = max(lo, camx1)                           # вебка слева сверху — не берём её в кадр фильма
+    elif camy1 > fy + fh * 0.15 and cam["x"] >= 0.5 and int(cam["x"] * w0) - bw >= fx:
+        hi = min(hi, int(cam["x"] * w0) - bw)
+    xs = []
+    for k in range(1, 6):
+        f = media.frame_at(src, a0 + (b0 - a0) * k / 6, 640)
+        if f is None:
+            continue
+        sc = w0 / f.shape[1]
+        for (x, y, w, h, _) in facecam.faces(f):
+            px, py = (x + w / 2) * sc, (y + h / 2) * sc
+            if fx <= px <= fx + fw and fy <= py <= fy + fh and not (px < camx1 and py < camy1 and cam["x"] < 0.5):
+                xs.append((px, w * h))
+    want = (sum(x * a for x, a in xs) / sum(a for _, a in xs)) if xs else (lo + hi + bw) / 2
+    bx = int(max(lo, min(hi, want - bw / 2))) // 2 * 2
+    bot = (f"[0:v]crop={bw}:{fh}:{bx}:{fy},{render.upscale_scale(W, half, half / max(1, fh), enh)},"
+           f"setsar=1,fps={FPS}[bot]")
+    tmp = out.with_name(out.stem + ".part.mp4")
+    cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",
+           f"{b0 - a0:.3f}", "-i", str(src), "-filter_complex", f"{top};{bot};[top][bot]vstack=inputs=2,format=yuv420p[v]",
+           "-map", "[v]", "-map", "0:a:0?", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+           *render.encoder_args("14M", "18M"), "-movflags", "+faststart", str(tmp)]
     render.run(cmd, ctx, b0 - a0, "Готовлю кадр", (frac[0], frac[1]))
     tmp.replace(out)
 
@@ -681,7 +774,7 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
                   "fade_in": mus_cfg.get("fade_in", 0.3), "fade_out": mus_cfg.get("fade_out", 0.8), "manual": False,
                   **({"boost_at": round(drop_tl, 3), "boost": mus_cfg.get("drop_boost", 1.6)} if drop_tl else {})},
         "orig_volume": p.get("orig_volume", 1.0), "look": lk, "mirror": bool(uq.get("mirror")),
-        "sub_cy": 1290 if p.get("frame") == "stack" else int(H * float(p.get("sub_y", 0.48))),
+        "sub_cy": 1290 if p.get("frame") == "stack" else (H // 2 + 18 if p.get("frame") == "react" else int(H * float(p.get("sub_y", 0.48)))),
         "censor": bool(p.get("censor", False)),
         "zoom_base": mo.get("zoom_base", 1.0), "push_in": mo.get("push_in", 0.0),
         "speed": uq.get("speed", 1.0),
@@ -744,6 +837,8 @@ def sub_y_for(p: dict, meta: dict, m: dict, s: dict, mode: str) -> int:
         except Exception:  # noqa: BLE001
             log.debug("seam", exc_info=True)
         return int(H * 0.62)
+    if frame == "react":
+        return H // 2 + 18          # как в эталоне: слово чуть ниже стыка, лицо стримера открыто
     if frame == "footage":
         return H // 2
     return int(H * float(p.get("sub_y", 0.48)))

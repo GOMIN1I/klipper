@@ -109,3 +109,15 @@ def test_find_cam_static_edges_on_synthetic_frames():
         frames.append(f)
     box = facecam._static_box(frames, 70, 190, 40, 40)
     assert box and abs(box["w"] - 130 / 640) < 0.03 and abs(box["y"] - 150 / 360) < 0.03
+
+
+def test_react_layout_half_half_with_word_at_seam():
+    """Реакция как в эталоне: вебка сверху, фильм снизу, слово на стыке, без хука и точек в конце слова."""
+    from klipper.engine import montage
+    from klipper.engine.subrender import clean_word
+    p = montage.presets()["react"]
+    assert p["frame"] == "react" and p.get("hook") is False
+    y = montage.sub_y_for(p, {"path": "x"}, {"start": 0, "end": 1}, {}, "video")
+    assert abs(y - montage.H // 2) < 40
+    assert clean_word("останавливайся.", "lower", False, single=True) == "останавливайся"
+    assert clean_word("что?!", "lower", False, single=True) == "что?!"

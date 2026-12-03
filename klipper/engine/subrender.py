@@ -87,11 +87,11 @@ def censor(word: str) -> str:
     return word
 
 
-def clean_word(word: str, cfg_case: str, do_censor: bool) -> str:
+def clean_word(word: str, cfg_case: str, do_censor: bool, single: bool = False) -> str:
     from .scoring import is_mat
     w = word.strip()
     w = re.sub(r"^[«\"'(\[]+|[»\"')\]]+$", "", w)
-    if cfg_case == "upper":       # в стиле «капсом» знаки в конце слова лишние, кроме ?!
+    if cfg_case == "upper" or single:    # капсом и по одному слову знаки в конце лишние, кроме ?!
         w = re.sub(r"[.,;:…]+$", "", w)
     if do_censor and is_mat(re.sub(r"[^\w]", "", w)):
         w = censor(w)
@@ -158,7 +158,7 @@ def render_band(words: list[str], style_id: str, *, accent: list[int] | None = N
         px = int(cfg["size"] * scale * k)
         f = _font(cfg["font"], cfg.get("weight"), px)
         track = cfg.get("tracking", 0) * px
-        texts = [clean_word(words[i], cfg.get("case", "upper"), do_censor) for i in idx]
+        texts = [clean_word(words[i], cfg.get("case", "upper"), do_censor, mode_of(st) == "word") for i in idx]
         space = f.getlength(" ") + track * 1.2
         total = sum(_word_w(f, t, track) for t in texts) + space * (len(texts) - 1)
         while total > max_w and px > 16:          # не помещается — уменьшаем

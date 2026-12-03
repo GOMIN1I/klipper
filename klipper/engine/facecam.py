@@ -64,6 +64,10 @@ def _static_box(frames: list[np.ndarray], cx: float, cy: float, fw: float, fh: f
             return int(lo + idx[-1]) if len(idx) else None
 
         right = after(vert, cx + fw * 0.7, W * 0.5)
+        if right is None:       # рядом тёмная сцена фильма — край виден не на всех строках; берём край послабее
+            need = 0.7
+            right = after(vert, cx + fw * 0.7, W * 0.5)
+            need = 0.88
         left = before(vert, 0, cx - fw * 0.7)
         top = before(horiz, 0, cy - fh * 0.7)
         if right is None and top is None:
@@ -81,6 +85,19 @@ def _static_box(frames: list[np.ndarray], cx: float, cy: float, fw: float, fh: f
             bottom = best_b
         else:
             bottom = None
+        if bottom is None and right is not None and cand:
+            # вебка не 16:9 и не 4:3 (у Зубарева 6:5): низ рамки — там, где кончается её правый край.
+            # Выше низа вертикальный край оверлея есть почти на всех строках, ниже (уже фильм/игра) — нет.
+            col = gx[:, max(0, right - 1):right + 2].max(axis=1)
+            span = int(H * 0.08)
+
+            def score(yy):
+                above = col[y0:yy].mean() if yy > y0 else 0
+                below = col[yy + 2:min(H, yy + 2 + span)].mean() if yy + 2 < H else 1
+                return above - below
+            sb = max(cand, key=score)
+            if score(sb) >= 0.45 and 0.9 <= bw0 / max(1, sb - y0) <= 2.0:
+                bottom = sb
         if bottom is not None:
             y1 = bottom
         elif right is not None:
