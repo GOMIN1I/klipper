@@ -33,6 +33,7 @@ CHECK_EVERY = 3 * 3600
 
 _state: dict = {"state": "idle"}
 _kick = threading.Event()
+_busy = threading.Lock()          # одна проверка за раз: кнопка и фоновая проверка не качают архив дважды
 
 
 def _data() -> Path:
@@ -108,24 +109,34 @@ def _remote_version(rp: str) -> tuple[str, str]:
 
 
 def check(force: bool = False) -> dict:
-    """Проверить и, если есть, скачать новую версию (в фоне вызывается сам)."""
+    """Проверить и, если есть, скачать новую версию. force=True — нажатие кнопки «Проверить обновления»:
+    ждать фоновую проверку (раз в 3 часа) не нужно, результат виден сразу."""
+    if not _busy.acquire(blocking=False):
+        return state()
+    try:
+        return _check(force)
+    finally:
+        _busy.release()
+
+
+def _check(force: bool) -> dict:
     rp = repo()
     if not rp:
         _set(state="error", error="Не задан адрес обновлений")
         return state()
     ready = _ready()
     if ready and newer(ready["version"], version()):
-        _set(state="ready", version=ready["version"], notes=ready.get("notes", ""))
+        _set(state="ready", version=ready["version"], notes=ready.get("notes", ""), checked=time.time())
         return state()
     _set(state="checking")
     try:
         rv, notes = _remote_version(rp)
     except Exception as e:  # noqa: BLE001
         log.info("update check failed: %s", e)
-        _set(state="none" if not force else "error", error="Нет связи с сервером обновлений")
+        _set(state="none" if not force else "error", error="Нет связи с сервером обновлений. Проверь интернет")
         return state()
     if not newer(rv, version()):
-        _set(state="none", version=rv)
+        _set(state="none", version=rv, checked=time.time())
         return state()
     try:
         _download(rp, rv, notes)

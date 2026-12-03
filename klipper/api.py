@@ -465,6 +465,8 @@ class Api:
     def update_check(self):
         import threading
         from . import updater
+        if not updater.repo():
+            return {"error": "Не задан адрес обновлений"}
         threading.Thread(target=updater.check, kwargs={"force": True}, daemon=True).start()
         return {"ok": True}
 
@@ -745,7 +747,7 @@ class Api:
             montage.record(cat, "switched_from", old.get("preset"))
         montage.record(cat, "switched_to", preset_id)
         edit = montage.build_edit(base=base, offset=offset, clip_start=c["start"], clip_end=c["end"],
-                                  words=c.get("words") or [], category=cat, preset_id=preset_id, seed=c.get("seed", 1),
+                                  words=c.get("words") or [], category=cat, preset_id=preset_id, seed=c.get("seed", 1), payoff_end=c.get("payoff_end"),
                                   keep=old if keep_manual else None)
         events.emit("edit", file=file, state="rendering", frac=0)
         montage.rerender(c, edit)
@@ -780,7 +782,8 @@ class Api:
                 "edit": edit, "proxy_url": server.media_url(montage.proxy(base)), "proxy_start": 0,
                 "waveform": montage.waveform(base), "beats": edit.get("beats", []), "music": mus,
                 "presets": [{"id": p["id"], "name": p["name"], "desc": p.get("desc", "")} for p in montage.presets().values()],
-                "styles": subrender.styles(), "looks": {k: {"name": v.get("name", k)} for k, v in montage.looks().items()}}
+                "styles": subrender.styles(), "looks": {k: {"name": v.get("name", k)} for k, v in montage.looks().items()},
+                "sfx": _sfx_ui()}
 
     @safe
     def edit_preset(self, file, preset_id, keep_manual=True, edit=None):
@@ -792,7 +795,7 @@ class Api:
         cat = c.get("category") or "video"
         edit = montage.build_edit(base=base, offset=old.get("offset", max(0.0, c["start"] - montage.PAD)),
                                   clip_start=c["start"], clip_end=c["end"], words=c.get("words") or [], category=cat,
-                                  preset_id=preset_id, seed=c.get("seed", 1), keep=old if keep_manual else None)
+                                  preset_id=preset_id, seed=c.get("seed", 1), payoff_end=c.get("payoff_end"), keep=old if keep_manual else None)
         lost = montage.manual_parts(old) if not keep_manual else []
         warn = [f"Ручные правки ({', '.join(lost)}) заменятся автоматическими"] if lost else []
         mus = None
@@ -893,6 +896,85 @@ class Api:
         from . import music
         return music.remove(track_id)
 
+    # --- мем-звуки -------------------------------------------------------------------------------------
+    @safe
+    def sfx_list(self):
+        from . import sfxlib
+        return {"items": [{**{k: v for k, v in s.items() if k != "file"}, "url": server.media_url(s["file"])}
+                          for s in sfxlib.items()], "auto": bool(store().settings().get("sfx_auto", True))}
+
+    @safe
+    def sfx_set(self, sid, on=None, auto=None, words=None):
+        from . import sfxlib
+        return sfxlib.set_flags(sid, on, auto, words)
+
+    @safe
+    def sfx_add(self, path=None, words=""):
+        from . import sfxlib
+        if not path:
+            path = osutil.pick_file(["mp3", "m4a", "wav", "ogg", "flac", "aac"], str(Path.home() / "Music"))
+            if not path:
+                return {"cancel": True}
+        return sfxlib.add_file(path, None, words or "")
+
+    @safe
+    def sfx_add_folder(self, path=None):
+        from . import sfxlib
+        if not path:
+            path = osutil.pick_folder(str(Path.home() / "Music"))
+            if not path:
+                return {"cancel": True}
+        return sfxlib.add_folder(path)
+
+    @safe
+    def sfx_remove(self, sid):
+        from . import sfxlib
+        return sfxlib.remove(sid)
+
+    # --- футажи (низ кадра под интервью/подкасты, вебка «смотрит вместе») ------------------------------
+    @safe
+    def footage_list(self):
+        from . import footage
+        footage.ensure_builtin_async()
+        out = {}
+        for kind, title in footage.KINDS.items():
+            its = []
+            for it in footage.items(kind):
+                th = footage.thumb(it["id"], kind)
+                its.append({**{k: v for k, v in it.items() if k != "file"}, "url": server.media_url(it["file"]),
+                            "thumb": server.media_url(th) if th else ""})
+            out[kind] = {"title": title, "items": its}
+        building = not all((footage.folder("gameplay") / f"builtin_{b}.mp4").exists() for b in footage.BUILTIN)
+        return {"kinds": out, "building": building}
+
+    @safe
+    def footage_set(self, kind, fid, on):
+        from . import footage
+        footage.set_on(kind, fid, bool(on))
+        return {"ok": True}
+
+    @safe
+    def footage_remove(self, kind, fid):
+        from . import footage
+        footage.remove(kind, fid)
+        return {"ok": True}
+
+    @safe
+    def footage_add(self, kind, path=None, name=""):
+        from . import footage
+        if not path:
+            path = osutil.pick_file(["mp4", "mov", "m4v", "webm", "mkv"], str(Path.home() / "Movies"))
+            if not path:
+                return {"cancel": True}
+        return {"ok": True, "item": footage.add_file(kind, path, name)}
+
+    @safe
+    def footage_add_url(self, kind, url, start=0, name=""):
+        from . import footage
+        if not (url or "").startswith("http"):
+            return {"error": "Нужна ссылка на видео"}
+        return {"ok": True, "item": footage.add_url(kind, url.strip(), name, float(start or 0))}
+
     # --- сводка для главной ---------------------------------------------------------------------------
     @safe
     def dashboard(self):
@@ -913,6 +995,16 @@ class Api:
         except Exception:  # noqa: BLE001
             out["live"] = []
         return out
+
+
+def _sfx_ui() -> list[dict]:
+    try:
+        from . import sfxlib
+        return [{"id": x["id"], "name": x["name"], "len": x["len"], "group": x.get("group", ""),
+                 "url": server.media_url(x["file"])} for x in sfxlib.items() if x["on"]]
+    except Exception:  # noqa: BLE001
+        log.exception("sfx list")
+        return []
 
 
 def _track_ui(t: dict | None) -> dict | None:

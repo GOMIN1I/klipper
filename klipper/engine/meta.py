@@ -69,7 +69,8 @@ def best_phrase(words: list[list], peak_rel: float | None = None) -> str:
             r -= 1.5
         return r
 
-    return _tidy(max(sents, key=rank)[2])
+    good = [x for x in sents if 3 <= len(x[2].split()) <= 12] or sents     # «Было?» — не название
+    return _tidy(max(good, key=rank)[2])
 
 
 def hashtags(text: str, site: str = "", extra: list[str] | None = None, n: int = 6) -> list[str]:
@@ -86,20 +87,41 @@ def hashtags(text: str, site: str = "", extra: list[str] | None = None, n: int =
     return base + tags + ["#" + e for e in (extra or [])]
 
 
-def local_meta(clip: dict, words: list[list], source_title: str, site: str, link: str) -> dict:
+def _clean_phrase(t: str) -> str:
+    """Мат в названии режет охваты: звёздочки как у нарезчиков (пи#%ец)."""
+    from . import subrender
+    return " ".join(subrender.censor(w) if scoring.is_mat(w) else w for w in (t or "").split())
+
+
+def local_meta(clip: dict, words: list[list], source_title: str, site: str, link: str, *, category: str = "",
+               preset: str = "", uploader: str = "", url: str = "", seed: int = 1) -> dict:
+    from . import titles
     text = " ".join(w[2] for w in words)
     peak = clip.get("peak", clip["start"]) - clip["start"]
     phrase = best_phrase(words, peak)
     sents = _sentences(words)
     hook = _tidy(sents[0][2], 10) if sents else (phrase or _tidy(source_title))
-    desc = _tidy(text, 28)
-    title = phrase if len(phrase) > 8 else f"{_tidy(source_title, 6)}: {phrase}".strip(": ")
-    title = title or _tidy(source_title, 8)
-    cta = "Подпишись, чтобы не пропустить продолжение"
+    short = _clean_phrase(re.sub(r"\s+-(то|либо|нибудь|таки)\b", r"-\1", _tidy(phrase, 8)).rstrip("…").rstrip(" ,"))
+    if len(short.split()) < 3:
+        short = ""
+    t = titles.build(phrase=short, words=words, source_title=source_title, site=site, category=category or
+                     ("stream" if site in ("twitch", "kick") else "video"), preset=preset, uploader=uploader,
+                     url=url or link, why=str(clip.get("why", "")), seed=seed)
+    tags = t["hashtags"]
+    if not tags:
+        tags = hashtags(text, site)
+    head = re.sub(r"\s#\S+", "", t["title"]).strip()
+    lines = [head]
+    if t["context"]:
+        lines.append(t["context"])
+    lines.append("Подпишись, чтобы не пропустить новые моменты")
+    desc = "\n\n".join(lines)
     if link:
         desc += f"\n\nПолное видео: {link}"
-    return {"top_text": phrase, "title": title[:100], "description": desc, "hashtags": hashtags(text, site),
-            "hook": hook, "cta": cta, "source": "local"}
+    desc += "\n\n" + " ".join(tags)
+    return {"top_text": phrase, "title": t["title"][:100], "description": desc, "hashtags": tags,
+            "hook": hook, "cta": "Подпишись, чтобы не пропустить продолжение", "source": "local",
+            "streamer": t.get("streamer", "")}
 
 
 def claude_meta(clip: dict, words: list[list], source_title: str, api_key: str) -> dict | None:
@@ -143,8 +165,8 @@ def claude_meta(clip: dict, words: list[list], source_title: str, api_key: str) 
     return None
 
 
-def make(clip: dict, words: list[list], source_title: str, site: str, link: str, s: dict) -> dict:
-    m = local_meta(clip, words, source_title, site, link)
+def make(clip: dict, words: list[list], source_title: str, site: str, link: str, s: dict, **ctx) -> dict:
+    m = local_meta(clip, words, source_title, site, link, **ctx)
     if s.get("claude_meta"):
         from ..osutil import keychain_get
         key = keychain_get("anthropic")

@@ -192,3 +192,44 @@ def build_track(folder: Path, dur: float, base: Image.Image | None, words: list[
             fh.write(f"file '{name}'\nduration {d:.3f}\n")
         fh.write(f"file '{entries[-1][0]}'\n")
     return lst
+
+
+HOOK_CY = 235          # центр надписи-хука: ниже шапки TikTok/Shorts (~150 px), выше видео
+
+
+def hook_png(text: str, out: Path, accent: str = "#E0242B", accent_words: int = 0, fid: str = "montserrat",
+             size: int = 64) -> tuple[Path, int] | None:
+    """Надпись-хук над видео: белая плашка, крупный чёрный текст, до 2 строк. accent_words — сколько первых слов
+    (обычно ник стримера) красить акцентом. -> (png, y верхнего края) или None."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if not text:
+        return None
+    f = font(fid, size)
+    while True:
+        lines = wrap(text, f, 880, 2)
+        if not lines[-1].endswith("…") or size <= 46:
+            break
+        size -= 4
+        f = font(fid, size)
+    lh = int(size * 1.08)
+    pad_x, pad_y = 34, 22
+    tw = int(max(f.getlength(ln) for ln in lines))
+    pw, ph = tw + pad_x * 2, lh * len(lines) + pad_y * 2
+    img = Image.new("RGBA", (W, ph + 24), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x0 = (W - pw) // 2
+    d.rounded_rectangle((x0 + 4, 10, x0 + pw + 4, ph + 10), 26, fill=(0, 0, 0, 90))          # мягкая тень
+    d.rounded_rectangle((x0, 4, x0 + pw, ph + 4), 26, fill=(255, 255, 255, 250))
+    acc = hex_rgb(accent)
+    n_acc = accent_words
+    for i, ln in enumerate(lines):
+        x = (W - f.getlength(ln)) / 2
+        y = 4 + pad_y + i * lh - int(size * 0.06)
+        for w in ln.split(" "):
+            col = acc if n_acc > 0 else (17, 17, 17, 255)
+            n_acc -= 1
+            d.text((x, y), w, font=f, fill=col)
+            x += f.getlength(w + " ")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    return out, HOOK_CY - (ph + 8) // 2

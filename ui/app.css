@@ -605,6 +605,9 @@ button.small { height: 28px; }
   background: var(--panel); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .status .st-watch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status .st-watch:not(:empty)::before { content: "●"; color: var(--accent); margin-right: 6px; }
+.status .st-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.status .st-link:hover:not(:disabled) { text-decoration: underline; }
+.status .st-link.upd-ready { color: var(--accent); font-weight: 600; }
 .status .st-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .status .st-sp { flex: 1; }
 

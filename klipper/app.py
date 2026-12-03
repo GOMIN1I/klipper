@@ -28,6 +28,11 @@ def main(argv=None):
     port = server.start(api, a.port)
     jobs.start_background()
     updater.start_background()
+    try:                                # встроенные футажи рисуются один раз в фоне (первый запуск)
+        from . import footage
+        footage.ensure_builtin_async()
+    except Exception:  # noqa: BLE001
+        log.exception("footage")
     url = f"http://127.0.0.1:{port}/index.html"
 
     if a.browser:

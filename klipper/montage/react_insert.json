@@ -1,0 +1,44 @@
+{
+  "id": "react_insert",
+  "name": "Стример смотрит вместе",
+  "order": 0.55,
+  "desc": "Направление 2 — дофаминовая вставка: фильм/сериал снизу, сверху вебка стримера, который «смотрит вместе» (футаж из вкладки «Футажи» → «Реакция»). Без вебки в футажах — фильм на весь кадр.",
+  "categories": [],
+  "pairs": [
+    [
+      "react_clean",
+      "react_word"
+    ]
+  ],
+  "cuts": {
+    "mode": "none"
+  },
+  "motion": {
+    "zoom_base": 1.0,
+    "push_in": 0.0,
+    "zoom_every": 0,
+    "zoom_amount": 0,
+    "zoom_len": 0,
+    "shake_every": 0,
+    "shake_amount": 0,
+    "shake_len": 0,
+    "flash_first": false,
+    "glow_every": 0,
+    "glow_len": 0
+  },
+  "music": {
+    "auto": false,
+    "volume": 0.0,
+    "duck": 0.6,
+    "fade_in": 0.3,
+    "fade_out": 0.8
+  },
+  "orig_volume": 1.0,
+  "uniq": {
+    "mirror": false,
+    "speed": 1.0
+  },
+  "censor": true,
+  "frame": "footage",
+  "footage": "react"
+}

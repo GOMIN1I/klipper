@@ -142,7 +142,7 @@ class Runner:
         try:
             res = pipeline.run(job, ctx)
             events.emit("done", mode=mode, folder=res.get("folder"), count=len(ctx.clips),
-                        all_used=res.get("all_used", False))
+                        all_used=res.get("all_used", False), note=res.get("note", ""))
             if job.get("auto"):
                 from . import osutil
                 osutil.notify("Клиппер", f"Стрим нарезан: {len(ctx.clips)} клипов")

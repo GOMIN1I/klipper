@@ -36,8 +36,8 @@ def test_build_edit_static_and_epic(monkeypatch):
                             preset_id="epic", seed=3, audio_beats=[1, 2, 3, 4, 5, 6, 7, 8])
     st = montage.build_edit(base="/x.mp4", offset=6.0, clip_start=10, clip_end=22, words=words, category="stream",
                             preset_id="static", seed=3, audio_beats=[1, 2, 3])
-    assert ep["fx"] and not st["fx"]
-    assert ep["mirror"] and not st["mirror"]
+    assert not st["fx"]
+    assert not any(f["type"] in ("zoom", "shake") for f in ep["fx"])     # эталон: без зума-пульса и тряски
     assert ep["subs"] and all(s["t1"] > s["t0"] for s in ep["subs"])
     assert st["subs"][0]["style"] == "pop_yellow"       # стрим в статичном — слово за словом
 
@@ -82,7 +82,7 @@ def test_stack_frame_only_for_stream_and_video():
     for pid in ("epic", "music_cut", "static", "streamer"):
         assert montage._resolved(pid, "stream")["frame"] == "stack"
         assert montage._resolved(pid, "video")["frame"] == "stack"
-    assert montage._resolved("epic", "film")["frame"] == "fill"
+    assert montage._resolved("epic", "film")["frame"] == "cinema"
 
 
 def test_stack_geometry_cam_on_top_game_below_without_duplicate_cam():

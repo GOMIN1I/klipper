@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "klipper-mac"
-version = "2.1.1"
+version = "2.6.0"
 description = "Клиппер для Mac: нарезка стримов, видео и фильмов в вертикальные клипы"
 requires-python = ">=3.11"
 dependencies = [

@@ -11,7 +11,7 @@ PARTS = {
     "hook": "Хук (первые 3 с)",
     "emotion": "Эмоции",
     "pace": "Темп",
-    "chat": "Реакция чата",
+    "chat": "Реакция аудитории",
     "length": "Длина",
     "ending": "Концовка",
     "speech": "Смысл / речь",
@@ -29,12 +29,49 @@ def _win(sig: dict, key: str, a: float, b: float) -> np.ndarray:
     return v[(t >= a) & (t < b)]
 
 
+def _action(sig: dict, a: float, b: float) -> float:
+    """0..1: доля времени, где в игре что-то происходит (выстрелы, удары, громкие всплески)."""
+    g, im, ld = _win(sig, "gun", a, b), _win(sig, "impact", a, b), _win(sig, "loud", a, b)
+    n = max(len(g), len(im), len(ld))
+    if not n:
+        return 0.0
+    act = np.zeros(n, bool)
+    for v, th in ((g, 0.5), (im, 0.5), (ld, 0.8)):
+        if len(v) == n:
+            act |= v > th
+    return float(act.mean())
+
+
 def _clamp(x: float) -> float:
     return float(max(0.0, min(100.0, x)))
 
 
+class Heat:
+    """«Самые пересматриваемые места» YouTube: [[начало, конец, 0..1], ...]. level(a, b) — насколько окно популярнее
+    остального видео: 0 = как самое скучное, 1 = как самое пересматриваемое (доля участков, которые слабее)."""
+
+    def __init__(self, heat: list | None):
+        self.h = [(float(x[0]), float(x[1]), float(x[2])) for x in (heat or []) if len(x) >= 3 and x[1] > x[0]]
+        self.vals = np.sort(np.array([x[2] for x in self.h])) if self.h else np.zeros(0)
+        self.ok = len(self.h) >= 8 and float(self.vals[-1] - self.vals[0]) > 0.05
+
+    def level(self, a: float, b: float) -> float | None:
+        if not self.ok:
+            return None
+        num = den = 0.0
+        for s0, e0, v in self.h:
+            ov = min(b, e0) - max(a, s0)
+            if ov > 0:
+                num += v * ov
+                den += ov
+        if den <= 0:
+            return None
+        return float(np.searchsorted(self.vals, num / den, side="right")) / len(self.vals)
+
+
 def rate(sig: dict | None, words: list[list] | None, chat: list[float] | None, a: float, b: float,
-         stream_chat_rate: float | None = None, mode: str = "twitch") -> dict:
+         stream_chat_rate: float | None = None, mode: str = "twitch", audience: float | None = None) -> dict:
+    """audience — 0..1 из Heat.level: реакция зрителей, когда чата нет (YouTube)."""
     sig = sig or {}
     words = words or []
     dur = max(1.0, b - a)
@@ -77,8 +114,15 @@ def rate(sig: dict | None, words: list[list] | None, chat: list[float] | None, a
         pace = 90.0
     else:
         pace = max(55.0, 90 - (wps - 3.6) * 20)
-    gaps = [words[i + 1][0] - words[i][1] for i in range(len(words) - 1)]
-    long_gaps = sum(g for g in gaps if g > 1.5)
+    # паузы в речи, где в игре идёт экшен (выстрелы, удары, громкий звук), — не провисание, а геймплей
+    act = _action(sig, a, b)
+    if wps < 2.0 and mode != "film":
+        pace += 25 * act
+    long_gaps = 0.0
+    for i in range(len(words) - 1):
+        g0, g1 = words[i][1], words[i + 1][0]
+        if g1 - g0 > 1.5:
+            long_gaps += (g1 - g0) * (1.0 - (_action(sig, g0, g1) if mode != "film" else 0.0))
     pace -= min(30, long_gaps / dur * 120)
     parts["pace"] = _clamp(pace)
     if long_gaps > dur * 0.2:
@@ -90,21 +134,23 @@ def rate(sig: dict | None, words: list[list] | None, chat: list[float] | None, a
         rate_c = n / dur * 60
         base = stream_chat_rate or max(1.0, len(chat) / max(1.0, (max(chat) - min(chat)) / 60))
         parts["chat"] = _clamp(35 + 25 * np.log2(max(0.25, rate_c / max(0.1, base))) + min(20, n / 4))
+    elif audience is not None:   # чата нет, но известно, какие места зрители пересматривают
+        parts["chat"] = _clamp(30 + 65 * audience)
     else:
         parts["chat"] = 55.0     # нет данных — нейтрально
 
-    # --- длина: TikTok/Shorts любят 15–35 с
-    if 15 <= dur <= 35:
+    # --- длина: до 55 с штрафа нет (клип с рекламной вставкой должен уложиться в минуту), дальше оценка падает
+    if 15 <= dur <= 55:
         ln = 100.0
     elif dur < 15:
         ln = 60 + (dur - 7) * 5
     elif dur <= 60:
-        ln = 100 - (dur - 35) * 1.4
+        ln = 100 - (dur - 55) * 4.0
     else:
-        ln = max(35.0, 65 - (dur - 60) * 0.6)
+        ln = max(35.0, 80.0 - (dur - 60) * 0.6)
     parts["length"] = _clamp(ln)
-    if dur > 50:
-        tips.append("Клип длинный: короткие (до 35 с) досматривают чаще")
+    if dur > 58:
+        tips.append("Клип длиннее минуты: с рекламой в нём будет две вставки")
 
     # --- концовка: пик эмоции ближе к концу и слова не обрываются
     ending = 55.0

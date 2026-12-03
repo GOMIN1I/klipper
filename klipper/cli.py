@@ -19,7 +19,7 @@ def _ctx(job):
 
 
 def cmd_analyze(a):
-    from .engine import analysis, scoring
+    from .engine import analysis, curate, scoring
     from .store import get as store
     s = store().settings()
     mode = "twitch" if "twitch.tv" in a.source or "kick.com" in a.source else "video"
@@ -29,15 +29,18 @@ def cmd_analyze(a):
     ctx = _ctx({"mode": mode})
     meta = analysis.resolve(a.source, s, ctx)
     an = analysis.analyze(meta, s, ctx, need_speech=not a.no_speech)
-    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, mode)
+    hints = analysis.hints(meta)
+    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, mode, hints)
     s = {**s, "clips": a.clips or s["clips"]}
-    moments, _ = scoring.pick_moments(total, parts, meta["duration"], s, an["tr"], an["quiet"], mode=mode)
+    moments, _, info = curate.pick(total, parts, meta["duration"], s, an, hints, mode=mode)
+    if info.get("note"):
+        print(info["note"])
     print()
     words = sum(len(x["words"]) for x in (an["tr"] or {}).get("segments", []))
     print(f"Видео: {meta['title']} · {meta['duration']:.0f} с · слов: {words} · чат: {len(an['chat'])} · "
           f"{time.time() - t0:.1f} с")
     for m in moments:
-        print(f"  {m['start']:7.1f}–{m['end']:7.1f}  score {m['score']:5.2f}  [{m['why']}]  {m['text'][:90]}")
+        print(f"  {m['start']:7.1f}–{m['end']:7.1f}  score {m['score']:5.2f}  AI {m.get('viral_pre', '-')}  [{m['why']}]  {m['text'][:90]}")
     if a.json:
         print(json.dumps({"meta": meta, "moments": moments}, ensure_ascii=False, indent=1))
 
@@ -56,11 +59,13 @@ def cmd_cut(a, mode=None):
         look = None
     if mode is None:
         mode = "twitch" if ("twitch.tv" in a.source or "kick.com" in a.source) else "video"
-    over = {}
+    over = {"film": mode == "film"}      # не зависеть от последней вкладки в приложении
     if look:
         over.update(look)
     if a.clips:
         over["clips" if mode == "twitch" else "v_clips"] = a.clips
+    if a.height:
+        over["max_height"] = a.height
     if a.gori:
         over["gori_on"] = True
     if a.square:
@@ -102,6 +107,7 @@ def main(argv=None):
     ap.add_argument("--gori", action="store_true", help="отправить клипы в GORI Studio")
     ap.add_argument("--square", action="store_true", help="дополнительно 1:1")
     ap.add_argument("--wide", action="store_true", help="дополнительно 16:9")
+    ap.add_argument("--height", type=int, default=0, help="макс. высота скачиваемого видео, напр. 720")
     ap.add_argument("--no-speech", action="store_true")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)

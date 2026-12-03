@@ -228,13 +228,23 @@ function renderUpdate() {
   // Settings → Общее
   $("updSw").classList.toggle("on", !!S.update_check);
   $("updVer").textContent = `Сейчас: Клиппер ${updInfo.version}`;
-  $("footVer").textContent = updInfo.version ? `Клиппер ${updInfo.version}` : "";
+  const fv = $("footVer");
+  fv.textContent = !updInfo.version ? "" : `Клиппер ${updInfo.version} · ` + (
+    s === "checking" ? "проверяю…"
+    : s === "none" ? "последняя версия ✓"
+    : s === "downloading" ? `скачиваю ${Math.round((upd.frac || 0) * 100)}%`
+    : s === "ready" ? `версия ${v} готова, перезапустить`
+    : s === "full" ? `вышла ${v}, скачать`
+    : s === "error" ? "ошибка, повторить"
+    : "проверить обновления");
+  fv.disabled = !updInfo.enabled || s === "checking" || s === "downloading";
+  fv.classList.toggle("upd-ready", s === "ready" || s === "full");
   $("updCheck").disabled = !updInfo.enabled || s === "checking" || s === "downloading";
   const st = $("updState");
   st.classList.toggle("err", s === "error");
   st.textContent = !updInfo.enabled ? "Обновления работают в программе, установленной из архива"
     : s === "checking" ? "Проверяю…"
-    : s === "none" ? "У тебя последняя версия"
+    : s === "none" ? "У тебя последняя версия" + (upd.checked ? `, проверено в ${new Date(upd.checked * 1000).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : "")
     : s === "downloading" ? `Скачиваю версию ${v}: ${Math.round((upd.frac || 0) * 100)}%`
     : s === "ready" ? `Версия ${v} скачана и установится при следующем запуске`
     : s === "full" ? `Вышла версия ${v}, её нужно скачать заново`
@@ -260,7 +270,15 @@ $("updGo").onclick = () => {
   else if (upd.state === "full") api.open_url(upd.page);
   else if (upd.state === "error") api.update_check();
 };
-$("updCheck").onclick = () => api.update_check().then((r) => { if (r.error) { upd = { state: "error", error: r.error }; renderUpdate(); } });
+function checkUpdates() {
+  if (upd.state === "ready") return restartForUpdate();
+  if (upd.state === "full") return api.open_url(upd.page);
+  upd = { state: "checking" };        // сразу показываем «проверяю», не дожидаясь ответа
+  renderUpdate();
+  return api.update_check().then((r) => { if (r && r.error) { upd = { state: "error", error: r.error }; renderUpdate(); } });
+}
+$("updCheck").onclick = checkUpdates;
+$("footVer").onclick = checkUpdates;
 $("updSw").onclick = async () => { await save({ update_check: !S.update_check }); renderUpdate(); };
 
 async function restartForUpdate() {
@@ -2036,8 +2054,9 @@ window.App = {
     } else if (e.kind === "done") {
       busyMode = null; renderGo(); lastFolder = e.folder;
       refreshHistory();
-      setProgress(e.count ? `Готово · ${clipsWord(e.count)}`
+      setProgress(e.count ? `Готово · ${clipsWord(e.count)}${e.note ? ". " + e.note : ""}`
         : e.all_used ? "Новых моментов не нашлось: все яркие уже нарезаны раньше. Чтобы нарезать заново, выключи «Не повторять моменты» в настройках"
+        : e.note ? e.note
         : "Ярких моментов не нашлось. Попробуй поднять ползунки в настройках", 1);
       if (e.free_short && lic) {
         freeNote(e.parts_total
@@ -3232,7 +3251,7 @@ async function initMontagePicker() {
     const v = sel.value;
     $("montageHint").textContent = v === "" ? auto + ". Кроме этого пресет можно сменить в редакторе клипа."
       : v === "off" ? "Просто нарезка без музыки, эффектов и склеек."
-      : ((MONTAGE.items.find((p) => p.id === v) || {}).desc || "");
+      : (((MONTAGE.items.find((p) => p.id === v) || {}).desc || "") + " Для остальных типов видео — их пресет по умолчанию.");
   };
   sel.onchange = async () => { await save({ montage_force: sel.value }); hint(); };
   hint();

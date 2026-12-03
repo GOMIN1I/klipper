@@ -2,10 +2,16 @@
   "id": "streamer",
   "name": "Стример",
   "order": 0,
-  "desc": "Вебка сверху, игра под ней, субтитры. Нарезка по смыслу, без склеек в ритм и без тряски: только лёгкий зум на акцентах. Звук стрима, музыки нет.",
-  "categories": ["stream", "video"],
+  "desc": "Направление 1 — стримы: вебка сверху, игра под ней. Субтитры по одному слову неоном на стыке вебки и игры, мат прячется, чёткий цветокор, уместные мем-звуки. Звук стрима, без музыки.",
+  "categories": [
+    "stream",
+    "video"
+  ],
   "pairs": [
-    ["natural", "pop_yellow"]
+    [
+      "stream_hd",
+      "stream_neon"
+    ]
   ],
   "cuts": {
     "mode": "none"
@@ -13,9 +19,9 @@
   "motion": {
     "zoom_base": 1.0,
     "push_in": 0.0,
-    "zoom_every": 4,
-    "zoom_amount": 0.2,
-    "zoom_len": 0.8,
+    "zoom_every": 0,
+    "zoom_amount": 0,
+    "zoom_len": 0,
     "shake_every": 0,
     "shake_amount": 0,
     "shake_len": 0,
@@ -35,5 +41,12 @@
     "mirror": false,
     "speed": 1.0
   },
-  "frame": "stack"
+  "frame": "stack",
+  "censor": true,
+  "sfx": {
+    "auto": true,
+    "max": 4,
+    "min_gap": 7.0,
+    "volume": 0.55
+  }
 }

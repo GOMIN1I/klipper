@@ -45,7 +45,18 @@ class Store:
 
     # --- settings ----------------------------------------------------------------------------
     def settings(self) -> dict:
-        return settings.merged(self.get("settings", {}))
+        raw = self.get("settings", {})
+        if raw and not self.get("mig_clips_25"):
+            # 2.5: клипов с видео по умолчанию 15 (лишнее всё равно отсекает порог оценки); старые 6–12 поднимаем один раз
+            for k in ("clips", "v_clips"):
+                try:
+                    if int(raw.get(k) or 0) < settings.DEFAULTS[k]:
+                        raw[k] = settings.DEFAULTS[k]
+                except (TypeError, ValueError):
+                    raw[k] = settings.DEFAULTS[k]
+            self.put("settings", raw)
+            self.put("mig_clips_25", True)
+        return settings.merged(raw)
 
     def save_settings(self, patch: dict) -> dict:
         s = self.settings()

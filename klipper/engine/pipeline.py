@@ -14,7 +14,7 @@ from PIL import Image
 
 from .. import paths, server, settings as st
 from ..store import get as store
-from . import analysis, layout, media, meta as metamod, render, scoring, sources, text, transcribe
+from . import analysis, curate, layout, media, meta as metamod, render, scoring, sources, text, transcribe
 
 log = logging.getLogger("klipper.pipeline")
 
@@ -208,6 +208,7 @@ def render_clip(meta: dict, tr: dict | None, m: dict, s: dict, mode: str, out: P
         from . import anims
         particles = anims.particles(info["fx"]["particles"])
     render.render(src, a, dur, g, out, ctx, frac, label, track=track, filler=filler, picture=picture, particles=particles,
+                  enhance=bool(s.get("enhance", True)),
                   bitrate=s.get("bitrate", "high"), uniq=up, dopa=dopa)
     shutil.rmtree(work, ignore_errors=True)
     return {**info, "words": words, "uniq": up, "beats": beats or [], "out_dur": dur}
@@ -216,10 +217,14 @@ def render_clip(meta: dict, tr: dict | None, m: dict, s: dict, mode: str, out: P
 def _satisfying(s: dict, seed: int) -> Path | None:
     """Случайное «залипательное» видео из папки пользователя для нижней половины кадра."""
     folder = s.get("dp_sat_folder") or ""
-    if not folder or not Path(folder).is_dir():
-        return None
-    vids = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv", ".m4v"))
-    return random.Random(seed).choice(vids) if vids else None
+    if folder and Path(folder).is_dir():
+        vids = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv", ".m4v"))
+        if vids:
+            return random.Random(seed).choice(vids)
+    if s.get("anim", "random") in ("random", "library"):      # встроенная библиотека футажей (вкладка «Футажи»)
+        from .. import footage
+        return footage.pick("gameplay", seed)
+    return None
 
 
 def export_variant(meta: dict, tr, m: dict, s: dict, out: Path, size: tuple[int, int]) -> Path:
@@ -259,9 +264,11 @@ def run(job: dict, ctx) -> dict:
     ctx.progress("Ищу лучшие моменты", 0.72)
     used = store().used(job["key"]) if s.get("no_repeat") else []
     tab = "twitch" if mode == "twitch" else "video"
-    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, tab)
+    hints = analysis.hints(meta)
+    total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, tab, hints)
     all_used = False
     rated = False
+    pick_info: dict = {}
     if mode == "video" and s.get("v_cut") == "parts":
         a0, b0 = local_span or (0.0, dur)
         chunks = scoring.split_parts(a0, b0, s, an["quiet"], an["tr"])
@@ -276,16 +283,36 @@ def run(job: dict, ctx) -> dict:
         if mode == "video":
             s = {**s, "clips": s.get("v_clips", s.get("clips")), "length": s.get("v_length", s.get("length")),
                  "min_length": s.get("v_min_length", s.get("min_length"))}
-        moments, all_used = scoring.pick_moments(total, parts, dur, s, an["tr"], an["quiet"], used, local_span, tab)
+        moments, all_used, pick_info = curate.pick(total, parts, dur, s, an, hints, used, local_span, tab)
     if not moments:
-        return {"folder": None, "all_used": all_used}
+        return {"folder": None, "all_used": all_used, "note": pick_info.get("note", "")}
     folder = Path(s["output_dir"]) / f"{sources.slug(meta['title'])[:50]}_{dt.datetime.now():%Y-%m-%d_%H%M}"
     folder.mkdir(parents=True, exist_ok=True)
     if job.get("replace") and not s.get("no_repeat"):
         _trash_old(job["key"], mode)
     store().add_cut(mode, str(folder), meta["title"][:80], job["source"], job["key"])
     produce(meta, an, moments, s, mode, folder, job, ctx, rated=rated)
-    return {"folder": str(folder), "all_used": all_used}
+    return {"folder": str(folder), "all_used": all_used, "note": pick_info.get("note", "")}
+
+
+def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, category: str,
+                 used: set[str] | None = None) -> dict | None:
+    """Надпись-хук над видео («Братишкин проверяет баги ГТА 6»). top_mode: off — нет, fixed — свой текст, auto — по клипу."""
+    mode = s.get("top_mode", "auto")
+    if mode == "off":
+        return None
+    if mode == "fixed":
+        return {"text": (s.get("top_text") or "").strip(), "accent_words": 0}
+    from . import titles
+    up = meta.get("uploader") or sources.channel_name(job.get("source", "")) or ""
+    t = titles.hook(words=words, chapter=m.get("chapter", ""), chapter_len=float(m.get("chapter_len") or 0),
+                    source_title=meta.get("title", ""), uploader=up, category=category, phrase=pm.get("top_text", ""),
+                    avoid=used)
+    if used is not None and t:
+        used.add(t)
+    st = titles.streamer(meta.get("title", ""), up)
+    acc = len(st[0].split()) if st and t.startswith(st[0]) else 0
+    return {"text": t, "accent_words": acc}
 
 
 def _trash_old(key: str, mode: str):
@@ -306,6 +333,9 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
     before = (store().cut(str(folder)) or {}).get("clips") or []
     n = len(moments)
     known = store().hashes()
+    used_hooks: set[str] = set()
+    from . import virality
+    heat = virality.Heat(analysis.hints(meta)["heat"])
     for i, m in enumerate(moments, 1):
         ctx.check()
         f0 = 0.75 + 0.24 * (i - 1) / n
@@ -316,7 +346,12 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             continue
         words = transcribe.words_in(an["tr"], m["start"], m["end"]) if an["tr"] else []
         link, site = sources.moment_link(meta, m["start"] + meta.get("offset", 0))
-        pm = metamod.make(m, words, meta["title"], site or meta.get("site", ""), link or meta.get("webpage_url", ""), s)
+        from . import montage
+        category = montage.category_of(mode, job, extra_meta, f"{meta.get('title', '')} {meta.get('uploader') or ''}".strip())
+        mpreset = (job.get("montage_preset") or montage.preset_for(category)) if montage.enabled(s) and not job.get("no_montage") else ""
+        pm = metamod.make(m, words, meta["title"], site or meta.get("site", ""), link or meta.get("webpage_url", ""), s,
+                          category=category, preset=mpreset, uploader=meta.get("uploader") or sources.channel_name(job.get("source", "")) or "",
+                          url=meta.get("webpage_url") or job.get("source", ""), seed=i + int(m["start"]))
         pm["lang"] = (an["tr"] or {}).get("lang") or s.get("language", "ru")
         top = ""
         if s.get("top_mode") == "fixed":
@@ -331,18 +366,22 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             out = folder / f"{name}_{k}.mp4"
             k += 1
         seed = random.randrange(1 << 30)
-        from . import montage
-        category = montage.category_of(mode, job, extra_meta)
         if montage.enabled(s) and not job.get("no_montage"):
             info = montage.make(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8), category,
-                                job.get("montage_preset"), sig=an.get("sig"))
+                                job.get("montage_preset"), sig=an.get("sig"), hook=_screen_hook(s, pm, m, words, meta, job, category, used_hooks))
             info.setdefault("words", words)
         else:
             info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),
                                top_text=top, bottom_text=bottom, label=f"Собираю клип {i} из {n}",
                                sig=an.get("sig"), chat=an.get("chat"))
-        from . import virality, uniq as uqm
-        viral = virality.rate(an.get("sig"), words, an.get("chat"), m["start"], m["end"], mode=mode)
+        if str(s.get("out_res", "1080")) == "1440":
+            try:
+                render.upscale_file(out)
+            except Exception:  # noqa: BLE001
+                log.exception("qhd upscale")
+        from . import uniq as uqm
+        viral = virality.rate(an.get("sig"), words, an.get("chat"), m["start"], m["end"], mode=mode,
+                              audience=heat.level(m["start"], m["end"]) if heat.ok else None)
         exports = {}
         if s.get("export_square"):
             exports["1:1"] = str(export_variant(meta, an["tr"], m, s, out.with_name(out.stem + "_1x1.mp4"), (1080, 1080)))
@@ -375,6 +414,8 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             c.update({k: v for k, v in extra_meta.items() if k not in ("rights_gori", "series")})
         if info.get("edit"):
             c["length"] = int(round(montage.tl_duration(info["edit"]) / float(info["edit"].get("speed") or 1)))
+        if m.get("payoff_end") is not None:
+            c["payoff_end"] = m["payoff_end"]
         if rated:
             c.update({k: m[k] for k in ("rating", "grade", "verdict", "part") if k in m})
             c["why"] = m.get("why", "")

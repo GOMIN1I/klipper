@@ -33,9 +33,9 @@
   "motion": {
     "zoom_base": 1.04,
     "push_in": 0.04,
-    "zoom_every": 4,
-    "zoom_amount": 0.35,
-    "zoom_len": 1.2,
+    "zoom_every": 0,
+    "zoom_amount": 0,
+    "zoom_len": 0,
     "shake_every": 0,
     "shake_amount": 0,
     "shake_len": 0,
@@ -78,5 +78,6 @@
       "frame": "stack"
     }
   },
-  "frame": "fill"
+  "frame": "fill",
+  "hook": false
 }

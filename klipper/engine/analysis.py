@@ -32,7 +32,21 @@ def resolve(source: str, s: dict, ctx=None, span=None) -> dict:
     if m:
         meta["vod_id"] = m.group(1)
     meta["duration"] = media.duration(meta["path"]) or meta.get("duration") or 0
+    if "heatmap" not in meta and c.get("site") == "youtube":      # видео скачано раньше, чем появились подсказки
+        meta.update(sources.fetch_extras(meta.get("webpage_url") or source, s))
+    if c.get("site") == "youtube" and s.get("skip_ads", True):     # разметка рекламы от зрителей (SponsorBlock)
+        from . import ads
+        meta["sponsor"] = ads.sponsorblock(meta.get("webpage_url") or source)
     return meta
+
+
+def hints(meta: dict) -> dict:
+    """Подсказки из самого сервиса: таймкоды автора и места, которые зрители пересматривают (время — внутри файла)."""
+    off = float(meta.get("offset", 0.0) or 0.0)
+    heat = [[a - off, b - off, v] for a, b, v in meta.get("heatmap") or [] if b - off > 0]
+    chapters = [{**c, "s": c["s"] - off} for c in meta.get("chapters") or [] if c["s"] - off >= 0]
+    sponsor = [[a - off, b - off] for a, b in meta.get("sponsor") or [] if b - off > 0]
+    return {"heat": heat, "chapters": chapters, "ads": sponsor}
 
 
 def analyze(meta: dict, s: dict, ctx=None, need_speech: bool = True, track: int | None = None,

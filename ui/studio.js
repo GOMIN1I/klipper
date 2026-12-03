@@ -39,7 +39,7 @@
     qsa(".rail-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     qsa(".stage > .view").forEach((s) => s.classList.toggle("on", s.dataset.view === v));
     qs(".stage").scrollTop = 0;
-    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic }[v];
+    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic, sfx: loadSfx, foot: loadFoot }[v];
     if (fn) Promise.resolve().then(fn).catch((e) => { console.error(e); toast("Раздел не открылся. Перезапусти Клиппер, если повторится"); });
   }
   qsa(".rail-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
@@ -357,6 +357,75 @@
     qs("#muP").onchange = (e) => { f.platform = e.target.value; loadMusic(); };
     qs("#muImport").onclick = async () => { toast("Слушаю треки, это займёт пару минут…"); const r2 = await call("music_import"); if (r2.added != null) { toast(`Добавлено треков: ${r2.added}`); loadMusic(); } };
     bindTracks(el, items, () => {});
+  }
+
+  // --- Звуки (мем-звуки для нарезок со стримерами) ------------------------------------------------------
+  let sfxPlayer = null;
+  async function loadSfx() {
+    const el = qs("#vSfx");
+    const r = await call("sfx_list");
+    const items = r.items || [];
+    const row = (s) => `<div class="sfx-row${s.on ? "" : " off"}" data-id="${esc(s.id)}">
+        <button class="small icon-btn" data-sa="play" aria-label="Послушать «${esc(s.name)}»" title="Послушать"><i class="ti ti-player-play"></i></button>
+        <div class="sfx-t"><b>${esc(s.name)}</b><small>${Number(s.len).toFixed(1)} с${s.builtin ? "" : " · свой"}${s.words ? " · слова: " + esc(s.words) : ""}</small></div>
+        <div class="toggle-row"><span>Сам ставить в клипы<small>${s.builtin ? "по смыслу фразы" : "по своим словам"}</small></span><button class="switch ${s.auto ? "on" : ""}" role="switch" aria-checked="${!!s.auto}" data-sa="auto" aria-label="Автоматически: ${esc(s.name)}"></button></div>
+        <div class="toggle-row"><span>Включён<small>в списке монтажки</small></span><button class="switch ${s.on ? "on" : ""}" role="switch" aria-checked="${!!s.on}" data-sa="on" aria-label="Включён: ${esc(s.name)}"></button></div>
+        ${s.builtin ? "" : `<button class="small" data-sa="words" title="Слова, на которые звук ставится сам"><i class="ti ti-tag"></i>Слова</button><button class="small icon-btn" data-sa="del" aria-label="Удалить звук" title="Удалить"><i class="ti ti-trash"></i></button>`}
+      </div>`;
+    el.innerHTML = `<div class="v-head"><div><h1>Звуки</h1><p>Мем-звуки для нарезок со стримерами. Программа ставит их сама, только когда в речи есть повод: «деньги» — касса, «проиграл» — фейл, «выйди» — get out, удар — бонк. Не больше 4 на клип и не чаще раза в 7 секунд. В монтажке любой звук меняется в один клик: «Добавить эффект» → «Звук».</p></div>
+        <div class="row"><button class="small" id="sfxAdd"><i class="ti ti-file-music"></i>Добавить звук</button><button class="small" id="sfxFolder"><i class="ti ti-folder-plus"></i>Добавить папку</button></div></div>
+      <div class="panel"><div class="toggle-row"><span>Автозвуки в нарезках со стримерами<small>Пресет «Стример». В фильмах, реакциях и эдитах звуки не ставятся</small></span><button class="switch ${r.auto ? "on" : ""}" role="switch" aria-checked="${!!r.auto}" id="sfxAuto" aria-label="Автозвуки"></button></div></div>
+      <div class="panel sfx-list">${items.map(row).join("") || `<div class="empty"><b>Звуков нет</b>Добавь mp3 или папку со звуками.</div>`}</div>`;
+    qs("#sfxAuto").onclick = (e) => { const b = e.currentTarget, on = !b.classList.contains("on"); b.classList.toggle("on", on); save({ sfx_auto: on }); };
+    qs("#sfxAdd").onclick = async () => { const r2 = await call("sfx_add"); if (r2.ok) { toast("Звук добавлен. Укажи слова, если хочешь, чтобы он ставился сам"); loadSfx(); } };
+    qs("#sfxFolder").onclick = async () => { const r2 = await call("sfx_add_folder"); if (r2.ok) { toast(`Добавлено звуков: ${r2.added}`); loadSfx(); } };
+    qsa(".sfx-row", el).forEach((rw) => qsa("[data-sa]", rw).forEach((b) => b.onclick = async () => {
+      const s = items.find((x) => x.id === rw.dataset.id), act = b.dataset.sa;
+      if (act === "play") { if (sfxPlayer) sfxPlayer.pause(); sfxPlayer = new Audio(s.url); sfxPlayer.volume = 0.8; sfxPlayer.play().catch(() => {}); }
+      if (act === "auto" || act === "on") { const on = !b.classList.contains("on"); b.classList.toggle("on", on); await call("sfx_set", s.id, act === "on" ? on : null, act === "auto" ? on : null, null); if (act === "on") rw.classList.toggle("off", !on); }
+      if (act === "words") {
+        const inp = document.createElement("input");
+        inp.type = "text"; inp.value = s.words || ""; inp.placeholder = "гол, забил, победа — Enter, чтобы сохранить";
+        inp.setAttribute("aria-label", "Слова, на которые звук ставится сам"); inp.style.gridColumn = "2 / -1";
+        rw.appendChild(inp); inp.focus(); b.disabled = true;
+        inp.onkeydown = async (e) => { if (e.key === "Enter") { await call("sfx_set", s.id, null, !!inp.value.trim(), inp.value); toast("Слова сохранены"); loadSfx(); } if (e.key === "Escape") loadSfx(); };
+      }
+      if (act === "del" && await ask(`Удалить звук «${s.name}»?`, "Он пропадёт из списка. Клипы, где он уже стоит, при следующем сохранении будут без него.", "Удалить", "Отмена")) { await call("sfx_remove", s.id); loadSfx(); }
+    }));
+  }
+
+  // --- Футажи (низ кадра для интервью и подкастов, вебка «смотрит вместе») -----------------------------
+  async function loadFoot() {
+    const el = qs("#vFoot");
+    const r = await call("footage_list");
+    const kinds = r.kinds || {};
+    const HINT = { gameplay: "Идут нижней половиной кадра под интервью, подкасты и шоу (пресет «Подкаст / интервью»). Встроенные анимации программа рисует сама. Свои — паркур, Subway Surfers, GTA-трамплины, Minecraft — добавь файлом или ссылкой на YouTube: возьмётся кусок до 3 минут без звука.",
+      react: "Вебка стримера, который «смотрит вместе» (например, Зубарев сидит и смотрит). Ставится верхней половиной над фильмом или сериалом в пресете «Реакция стримера». Добавь ссылку на кусок стрима, где он молча смотрит." };
+    const card = (kind, it) => `<div class="ft-card${it.on ? "" : " off"}" data-kind="${kind}" data-id="${esc(it.id)}">
+        <div class="ft-th">${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : `<i class="ti ti-movie"></i>`}</div>
+        <div class="ft-b"><b>${esc(it.name)}</b><small>${it.builtin ? "встроенный" : "свой"}</small></div>
+        <div class="ft-a"><button class="switch ${it.on ? "on" : ""}" role="switch" aria-checked="${!!it.on}" data-fa="on" aria-label="Использовать «${esc(it.name)}»"></button>
+          ${it.builtin ? "" : `<button class="small icon-btn" data-fa="del" aria-label="Удалить футаж" title="Удалить"><i class="ti ti-trash"></i></button>`}</div></div>`;
+    el.innerHTML = `<div class="v-head"><div><h1>Футажи</h1><p>Дофаминовые вставки для второго направления: интервью, подкасты, шоу и стример, который смотрит фильм.</p></div></div>
+      ${r.building ? `<div class="panel lbl"><i class="ti ti-loader-2"></i> Рисую встроенные футажи (шарики в круге, плинко, неоновая дорога, спираль). Это минута-две, один раз.</div>` : ""}
+      ${Object.entries(kinds).map(([kind, k]) => `<div class="panel"><h2>${esc(k.title)}</h2><p class="lbl">${HINT[kind] || ""}</p>
+        <div class="quick-in" style="margin:10px 0"><input type="text" data-furl="${kind}" placeholder="Ссылка на YouTube / VK / Twitch-клип"><input type="number" min="0" step="1" data-fstart="${kind}" placeholder="С секунды" style="max-width:110px">
+          <button class="primary" data-fadd-url="${kind}"><i class="ti ti-link"></i>Добавить по ссылке</button><button data-fadd="${kind}"><i class="ti ti-file-plus"></i>Файл</button></div>
+        <div class="ft-grid">${k.items.map((it) => card(kind, it)).join("") || `<div class="empty"><b>Пока пусто</b>Добавь файл или ссылку.</div>`}</div></div>`).join("")}`;
+    qsa("[data-fadd]", el).forEach((b) => b.onclick = async () => { const r2 = await call("footage_add", b.dataset.fadd); if (r2.ok) { toast("Футаж добавлен"); loadFoot(); } });
+    qsa("[data-fadd-url]", el).forEach((b) => b.onclick = async () => {
+      const kind = b.dataset.faddUrl, url = qs(`[data-furl="${kind}"]`, el).value.trim(), start = Number(qs(`[data-fstart="${kind}"]`, el).value || 0);
+      if (!url) { toast("Вставь ссылку"); return; }
+      b.disabled = true; toast("Скачиваю кусок до 3 минут…");
+      const r2 = await call("footage_add_url", kind, url, start, "");
+      b.disabled = false;
+      if (r2.ok) { toast("Футаж добавлен"); loadFoot(); }
+    });
+    qsa(".ft-card", el).forEach((c) => qsa("[data-fa]", c).forEach((b) => b.onclick = async () => {
+      if (b.dataset.fa === "on") { const on = !b.classList.contains("on"); b.classList.toggle("on", on); c.classList.toggle("off", !on); await call("footage_set", c.dataset.kind, c.dataset.id, on); }
+      if (b.dataset.fa === "del" && await ask("Удалить футаж?", "Файл уйдёт в корзину.", "Удалить", "Отмена")) { await call("footage_remove", c.dataset.kind, c.dataset.id); loadFoot(); }
+    }));
+    if (r.building) setTimeout(() => { if (view === "foot") loadFoot(); }, 15000);
   }
 
   // --- Источники -----------------------------------------------------------------------------------

@@ -334,6 +334,7 @@
     e.look = Object.assign({ id: "", saturation: 1, sharpen: 0, grain: 0, glow: 0, vignette: 0 }, e.look || {});
     e.mirror = !!e.mirror;
     e.zoom_base = e.zoom_base == null ? 1 : +e.zoom_base;
+    if (e.hook) e.hook.text = e.hook.text || "";
     e.speed = e.speed == null ? 1 : +e.speed;
     return e;
   }
@@ -392,9 +393,9 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const col = (c, d) => (typeof c === "string" && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(c.trim()) ? c.trim() : d);
   const fam = (f) => `'${String(f || "Manrope").replace(/['"\\;<>]/g, "")}', system-ui, sans-serif`;
-  const FX_NAME = { zoom: "Зум", shake: "Тряска", flash: "Вспышка", glow: "Свечение" };
-  const FX_ICON = { zoom: "ti-zoom-in", shake: "ti-wave-sine", flash: "ti-bolt", glow: "ti-sun" };
-  const FX_DUR = { zoom: 1.0, shake: 0.5, flash: 0.25, glow: 1.5 };
+  const FX_NAME = { zoom: "Зум", shake: "Тряска", flash: "Вспышка", glow: "Свечение", sfx: "Звук" };
+  const FX_ICON = { zoom: "ti-zoom-in", shake: "ti-wave-sine", flash: "ti-bolt", glow: "ti-sun", sfx: "ti-volume" };
+  const FX_DUR = { zoom: 1.0, shake: 0.5, flash: 0.25, glow: 1.5, sfx: 1.0 };
   const CATS = [["", "Любой контент"], ["film", "Кино"], ["series", "Сериалы"], ["game", "Игры"], ["stream", "Стримы"], ["video", "Видео"]];
   const PLATS = [["", "Любая площадка"], ["tiktok", "TikTok"], ["youtube", "YouTube Shorts"], ["instagram", "Instagram Reels"], ["vk", "VK Клипы"]];
   const FALLBACK_STYLE = { name: "Обычный", karaoke: false, lines: [{ css_family: "Manrope", weight: 800, size: 72, tracking: 0, case: "as_is", fill: "#ffffff", stroke: "#000000" }] };
@@ -515,7 +516,7 @@
     <div class="ke-pop-wrap">
       <button type="button" class="ke-tb" data-act="fxmenu" data-ref="fxBtn" aria-haspopup="menu" aria-expanded="false" title="Добавить эффект в позиции курсора (E)"><i class="ti ti-sparkles"></i><span>Добавить эффект</span><i class="ti ti-chevron-down"></i></button>
       <div class="ke-pop hidden" data-ref="fxPop" role="menu">
-        ${["zoom", "shake", "flash", "glow"].map((k) => `<button type="button" role="menuitem" class="ke-pop-item ke-fxi" data-act="addfx" data-type="${k}"><i class="ti ${FX_ICON[k]} ke-c-${k}"></i><span>${FX_NAME[k]}</span></button>`).join("")}
+        ${["zoom", "shake", "flash", "glow", "sfx"].map((k) => `<button type="button" role="menuitem" class="ke-pop-item ke-fxi" data-act="addfx" data-type="${k}"><i class="ti ${FX_ICON[k]} ke-c-${k}"></i><span>${FX_NAME[k]}</span></button>`).join("")}
       </div>
     </div>
     <button type="button" class="ke-tb" data-act="del" data-ref="del" title="Удалить выбранное (Delete)"><i class="ti ti-trash"></i><span>Удалить</span></button>
@@ -665,6 +666,7 @@
     E.clip = r.clip || { file: E.file };
     E.styles = r.styles || {};
     E.looks = r.looks || {};
+    E.sfx = Array.isArray(r.sfx) ? r.sfx : [];
     E.presets = r.presets || [];
     E.edit = normalize(r.edit, Object.keys(E.styles));
     E.savedJson = jsonOf();
@@ -804,8 +806,16 @@
   function addFx(type) {
     closePops();
     if (!E.ready || !FX_NAME[type]) return;
-    const T = total(), t0 = clamp(E.t, 0, Math.max(0, T - MIN_BLOCK)), t1 = Math.min(T, t0 + FX_DUR[type]);
-    const f = { id: uid("f"), type, t0: r4(t0), t1: r4(t1), amount: 0.6, manual: true };
+    const T = total(), t0 = clamp(E.t, 0, Math.max(0, T - MIN_BLOCK));
+    let len = FX_DUR[type], extra = {};
+    if (type === "sfx") {
+      const snd = sfxById(E.lastSfx) || E.sfx[0];
+      if (!snd) { toast("Звуков нет: добавь их на вкладке «Звуки»"); return; }
+      len = snd.len; extra = { sound: snd.id, name: snd.name };
+      previewSfx(snd);
+    }
+    const t1 = Math.min(T, t0 + len);
+    const f = Object.assign({ id: uid("f"), type, t0: r4(t0), t1: r4(t1), amount: type === "sfx" ? 0.7 : 0.6, manual: true }, extra);
     mutate((e) => { e.fx.push(f); });
     select({ kind: "fx", id: f.id });
   }
@@ -881,6 +891,7 @@
     if (!E.open) return;
     E.raf = requestAnimationFrame(tick);
     if (!E.ready) return;
+    sfxTick();
     if (E.playing) {
       const segs = E.edit.segments, T = total(), starts = segStarts(segs), v = E.el.video;
       const usable = E.videoOk && v.readyState >= 1;
@@ -1071,8 +1082,8 @@
     patchRow(el.rowEls.fx, ed.fx.map((f) => ({
       id: f.id, kind: "fx", x: f.t0 * pps, w: (f.t1 - f.t0) * pps, top: 4 + (lanes.lane[f.id] || 0) * 22, h: 18,
       cls: `ke-fx-${FX_NAME[f.type] ? f.type : "zoom"}${f.manual ? " man" : ""}`,
-      html: blkHtml(`${FX_NAME[f.type] || f.type} ${Math.round((f.amount || 0) * 100)}%`, f.manual),
-      title: `${FX_NAME[f.type] || f.type}, сила ${Math.round((f.amount || 0) * 100)}%`,
+      html: blkHtml(f.type === "sfx" ? `♪ ${f.name || "Звук"}` : `${FX_NAME[f.type] || f.type} ${Math.round((f.amount || 0) * 100)}%`, f.manual),
+      title: f.type === "sfx" ? `Звук «${f.name || f.sound}»${f.why ? ` на слово «${f.why}»` : ""}. Щёлкни, чтобы заменить` : `${FX_NAME[f.type] || f.type}, сила ${Math.round((f.amount || 0) * 100)}%`,
     })));
     const m = ed.music, tr = m.track != null ? E.tracks[m.track] : null;
     if (tr) {
@@ -1430,7 +1441,40 @@
     if (!w.length) return `<p class="ke-note">Сначала впиши текст.</p>`;
     return w.map((x, i) => `<button type="button" class="ke-word" data-act="acc" data-i="${i}" aria-pressed="${acc.has(i)}">${esc(applyCase(x, L.case))}</button>`).join("");
   }
+  const sfxById = (id) => (E.sfx || []).find((x) => x.id === id) || null;
+  const sfxAudio = {};
+  function previewSfx(snd, vol) {
+    if (!snd || !snd.url) return;
+    try {
+      const a = sfxAudio[snd.id] || (sfxAudio[snd.id] = new Audio(snd.url));
+      a.pause(); a.currentTime = 0; a.volume = clamp(vol == null ? 0.8 : vol, 0, 1);
+      a.play().catch(() => {});
+      clearTimeout(a._stop); a._stop = setTimeout(() => { try { a.pause(); } catch (_) { /* ignore */ } }, Math.max(150, snd.len * 1000));
+    } catch (_) { /* ignore */ }
+  }
+  function sfxTick() {
+    if (!E.playing) { E.sfxT = E.t; return; }
+    if (E.sfxT == null || E.t < E.sfxT - 0.05 || E.t - E.sfxT > 0.6) { E.sfxT = E.t; return; }   // перемотка — не играем пропущенное
+    for (const f of E.edit.fx) {
+      if (f.type === "sfx" && f.t0 > E.sfxT && f.t0 <= E.t) previewSfx(sfxById(f.sound), f.amount);
+    }
+    E.sfxT = E.t;
+  }
+  function inspSfx(b) {
+    const cur = sfxById(b.sound);
+    const list = (E.sfx || []).map((x) => `<div class="ke-trk${x.id === b.sound ? " cur" : ""}">
+        <button type="button" class="ke-ib" data-act="sfxprev" data-id="${esc(x.id)}" aria-label="Послушать «${esc(x.name)}»"><i class="ti ti-player-play"></i></button>
+        <div class="ke-trk-t"><b>${esc(x.name)}</b><small>${x.len.toFixed(1)} с</small></div>
+        ${x.id === b.sound ? `<span class="ke-badge man"><i class="ti ti-check"></i>Стоит</span>` : `<button type="button" class="ke-tb ke-sm" data-act="sfxpick" data-id="${esc(x.id)}">Поставить</button>`}</div>`).join("");
+    return `${head("Звук", b)}
+      ${b.why ? `<p class="ke-note ke-lead">Поставлен автоматически на слово «${esc(b.why)}».</p>` : ""}
+      <section class="ke-sec">${rng("Громкость", "sel.amount", 0, 1, 0.01, "pct")}</section>
+      <section class="ke-sec"><h3>Время</h3><div class="ke-grid2">${num("Начало, с", "sel.t0", 0, total(), 0.05)}${num("Конец, с", "sel.t1", 0, total(), 0.05)}</div></section>
+      <section class="ke-sec"><h3>Заменить звук${cur ? ` (сейчас: ${esc(cur.name)})` : ""}</h3><div class="ke-tlist">${list || `<p class="ke-note">Звуков нет: добавь их на вкладке «Звуки».</p>`}</div></section>
+      <div class="ke-btns"><button type="button" class="ke-tb ke-danger" data-act="del"><i class="ti ti-trash"></i>Удалить звук</button></div>`;
+  }
   function inspFx(b) {
+    if (b.type === "sfx") return inspSfx(b);
     return `${head("Эффект", b)}
       <section class="ke-sec"><h3>Тип</h3><div class="ke-seg4">${["zoom", "shake", "flash", "glow"].map((k) =>
         `<button type="button" data-act="fxtype" data-type="${k}" aria-pressed="${b.type === k}"><i class="ti ${FX_ICON[k]} ke-c-${k}"></i>${FX_NAME[k]}</button>`).join("")}</div></section>
@@ -1451,6 +1495,9 @@
   function inspVideo(sub) {
     return `${sub ? `<div class="ke-ih ke-ih2"><h2>Весь клип</h2></div>` : head("Весь клип")}
       ${sub ? "" : `<p class="ke-note ke-lead">Выбери блок на таймлайне, чтобы изменить субтитр, эффект или музыку.</p>`}
+      ${E.edit.hook ? `<section class="ke-sec"><h3>Надпись сверху</h3>
+        <div class="ke-f"><input type="text" maxlength="48" data-path="edit.hook.text" placeholder="Например: Братишкин проверяет баги" aria-label="Надпись сверху"></div>
+        <p class="ke-note">2–6 слов о том, что происходит в клипе: зритель решает за секунду, смотреть или листать. Пусто — без надписи. Видно после сохранения.</p></section>` : ""}
       <section class="ke-sec"><h3>Звук</h3>${rng("Громкость исходника", "edit.orig_volume", 0, 1, 0.01, "pct")}</section>
       <section class="ke-sec"><h3>Кадр</h3>${tog("Отразить по горизонтали", "edit.mirror", "Ещё одно отличие от исходника")}
         ${rng("Приближение", "edit.zoom_base", 1, 1.15, 0.005, "x")}${rng("Скорость", "edit.speed", 1, 1.08, 0.005, "x")}
@@ -1550,6 +1597,7 @@
     if (E.busy) return;
     E.hist.begin(jsonOf());
     setPath(n.dataset.path, n.value);
+    if (n.dataset.path === "edit.hook.text") { E.edit.hook.manual = true; E.edit.hook.accent_words = 0; }
     if (n.dataset.path === "sel.text") { const b = selObj(), box = E.el.insp.querySelector('[data-ref="words"]'); if (b && box) box.innerHTML = wordChips(b); }
     changed({ insp: true });
   }
@@ -1835,6 +1883,15 @@
         const ty = b.dataset.type, sel = selObj();
         if (!sel) break;
         mutate((ed) => { const f = ed.fx.find((x) => x.id === sel.id); if (f) { f.type = ty; f.manual = true; } });
+        break;
+      }
+      case "sfxprev": previewSfx(sfxById(b.dataset.id)); break;
+      case "sfxpick": {
+        const snd = sfxById(b.dataset.id), sel = selObj();
+        if (!snd || !sel) break;
+        E.lastSfx = snd.id;
+        previewSfx(snd, sel.amount);
+        mutate((ed) => { const f = ed.fx.find((x) => x.id === sel.id); if (f) { f.sound = snd.id; f.name = snd.name; f.t1 = r4(Math.min(total(), f.t0 + snd.len)); f.manual = true; delete f.why; } });
         break;
       }
       case "mrm": mutate((ed) => { ed.music.track = null; }); break;

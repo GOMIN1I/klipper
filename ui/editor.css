@@ -11,7 +11,7 @@
 
 .ke {
   --ke-tl-h: 312px;
-  --ke-sub: #b9a3ff; --ke-zoom: var(--score, #F4B740); --ke-shake: #ff8a5c; --ke-flash: #dfe3ea; --ke-glow: #5fd4ff; --ke-mus: var(--pub, #59c98c);
+  --ke-sub: #b9a3ff; --ke-zoom: var(--score, #F4B740); --ke-shake: #ff8a5c; --ke-flash: #dfe3ea; --ke-glow: #5fd4ff; --ke-sfx: #ff6fb5; --ke-mus: var(--pub, #59c98c);
   position: fixed; inset: 0; z-index: 90;
   display: grid; grid-template-rows: 52px minmax(0, 1fr) var(--ke-tl-h);
   background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.4; outline: none;
@@ -144,7 +144,7 @@
 .ke-seg4 button i { font-size: 18px; }
 .ke-seg4 button:hover { background: var(--soft); }
 .ke-seg4 button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); }
-.ke-c-zoom { color: var(--ke-zoom); } .ke-c-shake { color: var(--ke-shake); } .ke-c-flash { color: var(--ke-flash); } .ke-c-glow { color: var(--ke-glow); }
+.ke-c-zoom { color: var(--ke-zoom); } .ke-c-shake { color: var(--ke-shake); } .ke-c-flash { color: var(--ke-flash); } .ke-c-glow { color: var(--ke-glow); } .ke-c-sfx { color: var(--ke-sfx); }
 .ke-btns { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .ke-curtrack { display: flex; align-items: center; gap: 10px; padding: 10px 6px 10px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--r-m); }
 .ke-curtrack > i { color: var(--ke-mus); font-size: 20px; }
@@ -203,7 +203,7 @@
 .ke-fx { --c: var(--ke-zoom); top: auto; bottom: auto; padding: 0 6px; font-size: 11px;
   background: color-mix(in srgb, var(--c) 20%, var(--card)); border-color: color-mix(in srgb, var(--c) 60%, transparent); }
 .ke-fx::before, .ke-fx::after { top: 3px; bottom: 3px; }
-.ke-fx-zoom { --c: var(--ke-zoom); } .ke-fx-shake { --c: var(--ke-shake); } .ke-fx-flash { --c: var(--ke-flash); } .ke-fx-glow { --c: var(--ke-glow); }
+.ke-fx-zoom { --c: var(--ke-zoom); } .ke-fx-shake { --c: var(--ke-shake); } .ke-fx-flash { --c: var(--ke-flash); } .ke-fx-glow { --c: var(--ke-glow); } .ke-fx-sfx { --c: var(--ke-sfx); }
 .ke-mus { background: color-mix(in srgb, var(--ke-mus) 10%, transparent); border-color: color-mix(in srgb, var(--ke-mus) 50%, transparent); }
 .ke-mus > i { color: var(--ke-mus); }
 .ke-mus .ke-bl { padding: 1px 6px; border-radius: 4px; background: var(--panel); }
@@ -250,3 +250,5 @@
   .ke-spin, .ke-bar.ind div { animation: none; }
   .ke-bar.ind div { width: 100%; opacity: .5; }
 }
+
+.ke-tlist { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }

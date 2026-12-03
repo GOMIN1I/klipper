@@ -1,0 +1,25 @@
+{
+  "_doc": "Встроенные мем-звуки для нарезок со стримерами. gain_db выравнивает громкость (цель: средняя −16 дБ). trim — сколько секунд брать (длинные мемы режем до сути). group — смысл звука: из одной группы в клип идёт максимум один. auto=false — только вручную в монтажке. Группа accent ставится только по событиям в звуке (выкрик, повисшая пауза). Триггеры — в klipper/sfxlib.py (RULES).",
+  "sounds": [
+    {"id": "cash",          "file": "meme/cash.mp3",           "name": "Касса (деньги)",        "group": "money",   "dur": 1.30, "gain_db": 6,  "auto": true},
+    {"id": "faaah",         "file": "meme/faaah.mp3",          "name": "Фааах (провал)",        "group": "fail",    "dur": 1.93, "gain_db": 1.7, "auto": true},
+    {"id": "spongebob_fail","file": "meme/spongebob_fail.mp3", "name": "Губка Боб: провал",     "group": "fail",    "dur": 3.38, "gain_db": 0,   "auto": true},
+    {"id": "auughhh",       "file": "meme/auughhh.mp3",        "name": "Аааугх (боль)",         "group": "pain",    "dur": 9.47, "trim": 2.6, "gain_db": -3, "auto": true},
+    {"id": "bonk",          "file": "meme/bonk.mp3",           "name": "Бонк",                  "group": "hit",     "dur": 0.43, "gain_db": 0,   "auto": true},
+    {"id": "slap",          "file": "meme/slap.mp3",           "name": "Шлепок / лещ",          "group": "slap",    "dur": 1.35, "gain_db": -1,  "auto": true},
+    {"id": "punch",         "file": "meme/punch.mp3",          "name": "Удар (игровой)",        "group": "hit",     "dur": 1.53, "gain_db": -2,  "auto": true},
+    {"id": "hit_meme",      "file": "meme/hit_meme.mp3",       "name": "Удар мемный",           "group": "hit",     "dur": 1.06, "gain_db": 2,   "auto": true},
+    {"id": "hit_minecraft", "file": "meme/hit_minecraft.mp3",  "name": "Удар Майнкрафт",        "group": "hit",     "dur": 0.54, "gain_db": 7,   "auto": true},
+    {"id": "shocked",       "file": "meme/shocked.mp3",        "name": "Шок",                   "group": "shock",   "dur": 1.42, "gain_db": -5,  "auto": true},
+    {"id": "get_out",       "file": "meme/get_out.mp3",        "name": "Get out (Туко)",        "group": "out",     "dur": 1.03, "gain_db": 0,   "auto": true},
+    {"id": "discord_join",  "file": "meme/discord_join.mp3",   "name": "Дискорд: зашёл",        "group": "join",    "dur": 3.01, "trim": 1.2, "gain_db": 2, "auto": true},
+    {"id": "discord_leave", "file": "meme/discord_leave.mp3",  "name": "Дискорд: вышел",        "group": "leave",   "dur": 1.16, "gain_db": 1,   "auto": true},
+    {"id": "sexy_moment",   "file": "meme/sexy_moment.mp3",    "name": "Sexy moment",           "group": "flirt",   "dur": 1.93, "gain_db": -1,  "auto": true},
+    {"id": "zombie",        "file": "meme/zombie.mp3",         "name": "Зомби",                 "group": "zombie",  "dur": 3.77, "trim": 2.5, "gain_db": -1, "auto": true},
+    {"id": "explosion",     "file": "meme/explosion.mp3",      "name": "Взрыв (CapCut)",        "group": "boom",    "dur": 3.20, "gain_db": -1,  "auto": true},
+    {"id": "baby_laugh",    "file": "meme/baby_laugh.mp3",     "name": "Детский смех",          "group": "laugh",   "dur": 6.59, "trim": 3.0, "gain_db": 7, "auto": false},
+    {"id": "let_me_know",   "file": "meme/let_me_know.mp3",    "name": "Let me know",           "group": "misc",    "dur": 9.78, "trim": 4.0, "gain_db": 0, "auto": false},
+    {"id": "movie_sting",   "file": "meme/movie_sting.mp3",    "name": "Киношный акцент",       "group": "accent",  "dur": 0.82, "gain_db": -1,  "auto": true},
+    {"id": "sting2",        "file": "meme/sting2.mp3",         "name": "Короткий акцент",       "group": "accent",  "dur": 0.98, "gain_db": 2,   "auto": true}
+  ]
+}

@@ -212,3 +212,50 @@ def thumb_of(path: str, size: int = 320) -> str | None:
     except Exception:  # noqa: BLE001
         log.debug("thumb failed", exc_info=True)
         return None
+
+
+_ACTIVE_CACHE: dict[str, tuple[int, int, int, int]] = {}
+
+
+def active_area(src) -> tuple[int, int, int, int]:
+    """Кадр без чёрных полос (фильм 2.39:1 внутри 16:9): (w, h, x, y) в пикселях исходника.
+    Берём 9 кадров из разных мест: полоса считается полосой, только если она тёмная во всех."""
+    w0, h0, _ = probe_video(src)
+    if not w0 or not h0:
+        return (w0 or 0, h0 or 0, 0, 0)
+    key = f"{src}|{w0}x{h0}"
+    if key in _ACTIVE_CACHE:
+        return _ACTIVE_CACHE[key]
+    top = bot = h0
+    left = right = w0
+    seen = 0
+    d = duration(src) or 60
+    for k in range(9):
+        f = frame_at(src, d * (0.1 + 0.8 * k / 8), 480)
+        if f is None:
+            continue
+        g = f.mean(axis=2)
+        rows = g.max(axis=1) > 28          # строка не чёрная, если в ней есть хоть что-то светлее
+        cols = g.max(axis=0) > 28
+        if not rows.any() or not cols.any() or g.mean() < 12:
+            continue                        # затемнение — ничего не говорит о полосах
+        seen += 1
+        sc = h0 / g.shape[0]
+        ri = np.where(rows)[0]
+        ci = np.where(cols)[0]
+        top = min(top, int(ri[0] * sc))
+        bot = min(bot, int((g.shape[0] - 1 - ri[-1]) * sc))
+        left = min(left, int(ci[0] * w0 / g.shape[1]))
+        right = min(right, int((g.shape[1] - 1 - ci[-1]) * w0 / g.shape[1]))
+    if not seen:
+        res = (w0, h0, 0, 0)
+    else:
+        top = top + 2 if top > h0 * 0.03 else 0       # мелочь не режем; у полос — с запасом 2 px
+        bot = bot + 2 if bot > h0 * 0.03 else 0
+        left = left + 2 if left > w0 * 0.03 else 0
+        right = right + 2 if right > w0 * 0.03 else 0
+        w, h = w0 - left - right, h0 - top - bot
+        w, h = w - w % 2, h - h % 2
+        res = (w, h, left, top) if w > w0 * 0.5 and h > h0 * 0.4 else (w0, h0, 0, 0)
+    _ACTIVE_CACHE[key] = res
+    return res

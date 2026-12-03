@@ -46,11 +46,14 @@ DEFAULTS: dict[str, Any] = {
     "whisper_model": "small", "language": "ru", "speech_engine": "auto",
     "cookies_browser": "", "clipboard_watch": True,
     "export_square": False, "export_wide": False, "bitrate": "high",
+    # качество: высота скачивания, улучшение при увеличении, разрешение готового клипа, чужая реклама, мем-звуки
+    "max_height": 1080, "enhance": True, "out_res": "1080", "skip_ads": True, "sfx_auto": True,
     "name_template": "{источник}_{дата}_{n}_{score}",
     "gori_on": False, "gori_url": "http://127.0.0.1:4545", "gori_brand": "GORI", "gori_channels": [],
     "gori_platforms": ["TikTok", "YouTube", "Instagram"], "claude_meta": False,
     # стрим: что искать и сколько
-    "clips": 8, "min_length": 20, "length": 45, "pre_seconds": 20, "post_seconds": 12, "min_gap_seconds": 90,
+    "smart_pick": True, "min_viral": 75,
+    "clips": 15, "min_length": 40, "length": 55, "pre_seconds": 20, "post_seconds": 12, "min_gap_seconds": 90,
     "skip_start_seconds": 180, "skip_end_seconds": 120, "chat_delay_seconds": 5,
     "subtitles": True,
     # кадр стрима
@@ -60,7 +63,7 @@ DEFAULTS: dict[str, Any] = {
     "image": "", "image_size": 40, "image_x": 50, "image_y": 62,
     "blur_areas": {}, "blur_auto": False,
     # вкладка «Видео»
-    "v_clips": 6, "v_min_length": 20, "v_length": 50, "v_cut": "best", "v_part_by": "length",
+    "v_clips": 15, "v_min_length": 40, "v_length": 55, "v_cut": "best", "v_part_by": "length",
     "v_part_length": 60, "v_parts": 5, "v_rate_parts": True, "v_subtitles": True,
     "v_zoom": 0, "v_split": False, "v_split_pos": "top", "v_split_h": 40, "v_media_size": 60,
     "v_bottom_text": "", "v_bottom_image": "", "v_bottom_size": 64, "v_video_shift": 0,
@@ -68,7 +71,7 @@ DEFAULTS: dict[str, Any] = {
     # уникализация (engine/uniq.py) и дофаминовые вставки (engine/dopamine.py)
     "uq_profile": "medium", "uq_levels": {"zoom": 5, "drift": 4, "color": 5, "hue": 4, "noise": 3, "speed": 5, "pitch": 4,
                                           "eq": 5, "mirror": 0, "tilt": 3, "meta": 10},
-    "dp_punch": True, "dp_shake": False, "dp_flash": False, "dp_emoji": True, "dp_sfx": True, "dp_sfx_volume": 35,
+    "dp_punch": False, "dp_shake": False, "dp_flash": False, "dp_emoji": True, "dp_sfx": True, "dp_sfx_volume": 35,
     "dp_hook": False, "dp_hook_text": "", "dp_intensity": 6, "dp_sat_folder": "", "dp_sfx_folder": "",
     # live-режим (live.py)
     "live_quality": 720, "live_buffer_min": 20, "live_keep_full": False, "live_sensitivity": 6, "live_min_gap": 75,

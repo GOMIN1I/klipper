@@ -32,8 +32,12 @@ USER_DIR = paths.DATA / "montage"
 BASE_DIR = paths.CACHE / "montage_base"
 PAD = 4.0
 W, H, FPS = 1080, 1920, 30
-DEFAULT_FOR = {"film": "epic", "series": "epic", "game": "epic", "stream": "streamer", "video": "streamer"}
-CATEGORY_NAMES = {"film": "Фильм", "series": "Сериал", "game": "Игра", "stream": "Стрим", "video": "Видео"}
+DEFAULT_FOR = {"film": "epic", "series": "epic", "game": "epic", "stream": "streamer", "video": "streamer",
+               "react": "react", "podcast": "podcast"}
+CATEGORY_NAMES = {"film": "Фильм", "series": "Сериал", "game": "Игра", "stream": "Стрим", "video": "Видео",
+                  "react": "Реакция стримера", "podcast": "Подкаст / интервью"}
+REACT_RE = re.compile(r"смотрит|реакци|реагирует|react|watching|зубарев", re.I)
+PODCAST_RE = re.compile(r"подкаст|интервью|podcast|interview|ток-шоу|в гостях", re.I)
 
 
 # --- данные: пресеты, луки ------------------------------------------------------------------------
@@ -118,8 +122,9 @@ def record(category: str, event: str, preset_id: str | None = None, fx_type: str
 
 def preset_for(category: str) -> str:
     forced = store().settings().get("montage_force") or ""
-    if forced and forced in presets():
-        return forced
+    ps = presets()
+    if forced and forced in ps and category in (ps[forced].get("categories") or [category]):
+        return forced           # выбранный пресет — только для тех видео, под которые он сделан (Epic — не для стримов)
     stats = (_prefs().get(category) or {}).get("presets", {})
     default = DEFAULT_FOR.get(category, "music_cut")
     best, best_sc = default, -1e9
@@ -146,7 +151,7 @@ def enabled(s: dict) -> bool:
 
 
 # --- категория клипа ----------------------------------------------------------------------------------
-def category_of(mode: str, job: dict | None = None, extra_meta: dict | None = None) -> str:
+def category_of(mode: str, job: dict | None = None, extra_meta: dict | None = None, title: str = "") -> str:
     if (job or {}).get("category") in CATEGORY_NAMES:
         return job["category"]
     sid = (job or {}).get("source_id")
@@ -166,6 +171,14 @@ def category_of(mode: str, job: dict | None = None, extra_meta: dict | None = No
         return "series"
     if ser.startswith("Кино"):
         return "film"
+    if title and REACT_RE.search(title):        # «Зубарев смотрит …», «реакция на …»
+        return "react"
+    if title and mode != "twitch" and PODCAST_RE.search(title):
+        return "podcast"
+    if title and mode != "twitch":
+        from . import titles
+        if titles.streamer(title) or re.search(r"\bстрим|\bstream|twitch|нарезк|kick", title.lower()):
+            return "stream"         # стрим, перезалитый на YouTube/VK («Братишкин … в GTA 6»)
     return "stream" if mode == "twitch" else "video"
 
 
@@ -179,18 +192,28 @@ BASE_OFF = {"subtitles": False, "v_subtitles": False, "top_mode": "off", "v_top_
 
 
 def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac=(0.0, 1.0),
-              frame: str = "fit") -> tuple[Path, float]:
+              frame: str = "fit", footage_kind: str = "gameplay") -> tuple[Path, float]:
     """-> (путь базы, время источника, с которого она начинается).
     frame="fill" — кадр заполняется целиком (фильмы, игры, интервью), иначе раскладка из настроек (вебка, фон)."""
     from . import pipeline
+    if frame == "footage" and footage_kind == "react":
+        from .. import footage
+        if not any(i["on"] for i in footage.items("react")):
+            frame = "fill"          # вебки «смотрит вместе» ещё нет в футажах — просто фильм на весь кадр
     dur = meta.get("duration") or media.duration(meta["path"]) or (m["end"] + PAD)
     a0 = max(0.0, m["start"] - PAD)
     b0 = min(dur, m["end"] + PAD)
     fill = frame in ("fill", "stack") and mode != "twitch"        # нет вебки → кроп 9:16 вокруг героя
     stack = frame == "stack" and s.get("stack_cam", True)         # стример: вебка сверху, игра под ней
-    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}".encode()).hexdigest()[:16]
+    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema2' if frame == 'cinema' else '')}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     out = BASE_DIR / f"base_{key}.mp4"
+    if not out.exists() and frame == "cinema":
+        _cinema_base(meta, a0, b0, out, s, ctx, frac)
+        return out, a0
+    if not out.exists() and frame == "footage":
+        _footage_base(meta, a0, b0, out, s, seed, ctx, frac, footage_kind)
+        return out, a0
     if not out.exists() and stack:
         cam = find_webcam(Path(meta["path"]), a0, b0)
         if cam:      # стример: вебка отдельно сверху, игра под ней, а не кроп 9:16 вокруг лица
@@ -202,9 +225,12 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     if not out.exists() and fill:
         cx = _subject_x(Path(meta["path"]), a0, b0)
         crop = f"crop=ih*9/16:ih:max(0\\,min(iw-ih*9/16\\,iw*{cx:.3f}-ih*9/32)):0"
+        _, sh0, _ = media.probe_video(Path(meta["path"]))
+        ratio = H / max(1, sh0 or H)
+        scale = render.upscale_scale(W, H, ratio, bool(s.get("enhance", True)))
         tmp = out.with_name(out.stem + ".part.mp4")
         cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",
-               f"{b0 - a0:.3f}", "-i", meta["path"], "-vf", f"{crop},scale={W}:{H}:flags=lanczos,fps={FPS},format=yuv420p",
+               f"{b0 - a0:.3f}", "-i", meta["path"], "-vf", f"{crop},{scale},fps={FPS},format=yuv420p",
                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", *render.encoder_args("14M", "18M"), "-movflags", "+faststart",
                str(tmp)]
         render.run(cmd, ctx, b0 - a0, "Готовлю кадр", (frac[0], frac[1]))
@@ -215,6 +241,111 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
                              ctx, frac, top_text="", bottom_text="", words_override=[], beats=[], uniq_p={},
                              label="Готовлю кадр")
     return out, a0
+
+
+CINEMA_FG = (1080, 1350)      # 4:5 — как у топовых эдитов (там 1:1 и 4:5)
+
+
+def _shot_bounds(src: Path, a: float, b: float) -> list[float]:
+    """Смены кадра внутри [a, b] (время источника)."""
+    try:
+        from . import film
+        return [c for c in film.visual(src)["cuts"] if a + 0.3 < c < b - 0.3]
+    except Exception:  # noqa: BLE001
+        log.debug("shot bounds", exc_info=True)
+        return []
+
+
+def _face_x(src: Path, t: float) -> float | None:
+    try:
+        from . import facecam
+        f = media.frame_at(src, t, 640)
+        if f is None:
+            return None
+        fs = facecam.faces(f)
+        if not fs:
+            return None
+        tot = sum(w * h for (x, y, w, h, sc) in fs)
+        return sum((x + w / 2) / f.shape[1] * w * h for (x, y, w, h, sc) in fs) / tot
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cinema_base(meta: dict, a0: float, b0: float, out: Path, s: dict, ctx, frac) -> None:
+    """Кино-кадр для эдитов: без чёрных полос, в каждом плане центр на лице. Если после кропа полос кадр
+    высокий (≥1500 px, 4K без полос) — полный 9:16, иначе 4:5 по центру на размытой притемнённой копии."""
+    src = Path(meta["path"])
+    aw, ah, ax, ay = media.active_area(src)
+    if not aw or not ah:
+        raise RuntimeError("не удалось прочитать видео")
+    full = ah >= 1500
+    fw, fh = (W, H) if full else CINEMA_FG
+    cw = min(aw, int(ah * fw / fh)) // 2 * 2
+    # точка кадра на каждый план
+    bounds = [a0] + _shot_bounds(src, a0, b0) + [b0]
+    xs = []
+    last = 0.5
+    for sa, sb in zip(bounds, bounds[1:]):
+        fx = _face_x(src, sa + (sb - sa) * 0.45) if sb - sa > 0.35 and len(bounds) < 60 else None
+        if fx is None:
+            fx = last if sb - sa < 1.0 else 0.5
+        fx = max(0.15, min(0.85, fx))
+        xs.append((sa - a0, fx))
+        last = fx
+
+    def xpx(fx: float) -> int:
+        return int(ax + max(0, min(aw - cw, fx * aw - cw / 2)))
+    expr = str(xpx(xs[-1][1]))
+    for (t0, fx), (t1, _) in reversed(list(zip(xs, xs[1:]))):
+        expr = f"if(lt(t\\,{t1:.3f})\\,{xpx(fx)}\\,{expr})"
+    enh = bool(s.get("enhance", True))
+    scale = render.upscale_scale(fw, fh, fh / max(1, ah), enh)
+    fg = f"[0:v]crop={cw}:{ah}:{expr}:{ay},{scale},setsar=1,fps={FPS}"
+    if full:
+        fc = f"{fg},format=yuv420p[v]"
+    else:
+        bh = int(H * 0.25)
+        fc = (f"{fg}[fg];[0:v]crop={aw}:{ah}:{ax}:{ay},scale=-2:{bh},crop={bh * 9 // 16 // 2 * 2}:{bh},"
+              f"gblur=sigma=10,scale={W}:{H},eq=brightness=-0.22:saturation=0.7,setsar=1,fps={FPS}[bg];"
+              f"[bg][fg]overlay=0:{(H - fh) // 2},format=yuv420p[v]")
+    tmp = out.with_name(out.stem + ".part.mp4")
+    cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",
+           f"{b0 - a0:.3f}", "-i", meta["path"], "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0?",
+           "-c:a", "aac", "-b:a", "192k", "-ar", "48000", *render.encoder_args("16M", "22M"), "-movflags", "+faststart",
+           str(tmp)]
+    render.run(cmd, ctx, b0 - a0, "Готовлю кадр", (frac[0], frac[1]))
+    tmp.replace(out)
+
+
+def _footage_base(meta: dict, a0: float, b0: float, out: Path, s: dict, seed: int, ctx, frac, kind: str) -> None:
+    """Подкаст/интервью: видео сверху (кроп вокруг лиц), снизу залипательный футаж из библиотеки.
+    Для вставки-реакции (kind="react") наоборот: вебка стримера сверху, фильм снизу."""
+    from .. import footage
+    ft = footage.pick(kind, seed)
+    src = Path(meta["path"])
+    half = H // 2
+    cx = _subject_x(src, a0, b0)
+    _, sh0, _ = media.probe_video(src)
+    ratio = half / max(1, (sh0 or half))
+    enh = bool(s.get("enhance", True))
+    # верх: кадр 1080×960 (9:8) вокруг героя
+    top = (f"[0:v]crop='min(iw,ih*9/8)':ih:'max(0,min(iw-min(iw,ih*9/8),iw*{cx:.3f}-min(iw,ih*9/8)/2))':0,"
+           f"{render.upscale_scale(W, half, ratio * 1.0, enh)},setsar=1,fps={FPS}[top]")
+    tmp = out.with_name(out.stem + ".part.mp4")
+    cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",
+           f"{b0 - a0:.3f}", "-i", str(src)]
+    if ft:
+        cmd += ["-stream_loop", "-1", "-ss", f"{random.Random(seed).uniform(0, 20):.2f}", "-i", str(ft)]
+        bot = (f"[1:v]scale={W}:{half}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{half},setsar=1,"
+               f"fps={FPS},setpts=PTS-STARTPTS[bot]")
+    else:
+        bot = f"[0:v]scale={W}:{half}:force_original_aspect_ratio=increase,crop={W}:{half},gblur=sigma=30,setsar=1,fps={FPS}[bot]"
+    first, second = ("bot", "top") if kind == "react" else ("top", "bot")
+    fc = f"{top};{bot};[{first}][{second}]vstack=inputs=2,format=yuv420p[v]"
+    cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "0:a?", "-t", f"{b0 - a0:.3f}", "-c:a", "aac", "-b:a", "192k",
+            "-ar", "48000", *render.encoder_args("14M", "18M"), "-movflags", "+faststart", str(tmp)]
+    render.run(cmd, ctx, b0 - a0, "Готовлю кадр", (frac[0], frac[1]))
+    tmp.replace(out)
 
 
 _CAM_CACHE: dict[str, dict | None] = {}
@@ -277,6 +408,51 @@ def _segments_from_words(words: list[list], a: float, b: float, max_gap: float) 
                 cur = [cut_b, b]
     segs.append(cur)
     return [sg for sg in segs if sg[1] - sg[0] > 0.3]
+
+
+def _motion_at(motion: dict | None, a: float, b: float) -> float:
+    """Среднее движение в кадре на [a, b] (время источника), 0..~1.5 относительно типичного для видео."""
+    if not motion or not len(motion.get("t", [])):
+        return 0.0
+    import numpy as np
+    t = np.asarray(motion["t"], dtype=float)
+    m = np.asarray(motion["motion"], dtype=float)
+    ref = float(np.percentile(m[m > 0], 85)) if (m > 0).any() else 1.0
+    sel = (t > a) & (t <= b)
+    return float(m[sel].mean()) / max(ref, 1e-6) if sel.any() else 0.0
+
+
+def _dialog_segments(words: list[list], a: float, b: float, payoff: float | None, motion: dict | None,
+                     offset: float) -> tuple[list[list[float]], float | None]:
+    """Эдит по диалогу: реплики подряд без пустых пауз (тихая пауза ужимается до ~0,4 с, пауза с действием —
+    до 1,6 с), после развязки — кульминация целиком, звук фильма в ней тише (играет трек).
+    Время — база. -> (куски [in, out, vol], начало кульминации)."""
+    ws = [w for w in words if a - 0.3 <= w[0] <= (payoff if payoff is not None else b) + 0.05]
+    if not ws:
+        return [[a, b, 1.0]], None
+    start = max(a, ws[0][0] - 0.3)
+    talk_end = (payoff if payoff is not None else ws[-1][1]) + 0.3
+    segs: list[list[float]] = []
+    cur = start
+    for w1, w2 in zip(ws, ws[1:]):
+        gap = w2[0] - w1[1]
+        if gap <= 0.55:
+            continue
+        act = _motion_at(motion, w1[1] + offset, w2[0] + offset)
+        keep = 1.6 if act > 0.8 else 0.4
+        if gap <= keep + 0.15:
+            continue
+        cut_a = w1[1] + keep * 0.55
+        cut_b = w2[0] - keep * 0.45
+        if cut_a - cur > 0.3:
+            segs.append([cur, cut_a, 1.0])
+            cur = cut_b
+    segs.append([cur, min(talk_end, b), 1.0])
+    drop = None
+    if payoff is not None and b - talk_end > 1.5:
+        drop = talk_end
+        segs.append([talk_end, b, 0.35])
+    return [sg for sg in segs if sg[1] - sg[0] > 0.25], drop
 
 
 def tl_duration(edit: dict) -> float:
@@ -350,8 +526,10 @@ def _music_beats(track: dict | None, start: float, length: float) -> tuple[list[
 
 def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, words: list[list], category: str,
                preset_id: str, seed: int, track_id: str | None = None, audio_beats: list[float] | None = None,
-               keep: dict | None = None) -> dict:
-    """Монтаж по пресету. words — абсолютное время источника. keep — прежний EDIT: ручные блоки сохраняются."""
+               keep: dict | None = None, sfx_events: list[dict] | None = None, hook: dict | None = None,
+               payoff_end: float | None = None, motion: dict | None = None) -> dict:
+    """Монтаж по пресету. words — абсолютное время источника. keep — прежний EDIT: ручные блоки сохраняются.
+    payoff_end — (эдит по диалогу) конец последней реплики: дальше кульминация, туда ставится дроп трека."""
     p = _resolved(preset_id, category)
     r = random.Random(seed)
     look_id, style_id = r.choice(p.get("pairs") or [["natural", "clean_caps"]])
@@ -361,7 +539,17 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
     a, b = clip_start - offset, clip_end - offset            # время базы
     bw = [[w[0] - offset, w[1] - offset, w[2]] for w in words]
     cuts = p.get("cuts") or {}
-    segs = _segments_from_words(bw, a, b, cuts.get("max_gap", 0.6)) if cuts.get("mode") == "beat" else [[a, b]]
+    dialog = cuts.get("mode") == "dialog"
+    if payoff_end is None and keep and (keep.get("dialog") or {}).get("payoff_end") is not None:
+        payoff_end = keep["dialog"]["payoff_end"] + offset
+    drop_base = None            # время базы, где начинается кульминация
+    if dialog:
+        pe = (payoff_end - offset) if payoff_end is not None else None
+        segs, drop_base = _dialog_segments(bw, a, b, pe, motion, offset)
+    elif cuts.get("mode") == "beat":
+        segs = _segments_from_words(bw, a, b, cuts.get("max_gap", 0.6))
+    else:
+        segs = [[a, b]]
     if keep and any(sg.get("manual") for sg in keep.get("segments", [])):
         segs = [[sg["in"], sg["out"]] for sg in keep["segments"]]
     mus_cfg = p.get("music") or {}
@@ -370,39 +558,80 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
     est_len = sum(sg[1] - sg[0] for sg in segs)
     m_start = float((track or {}).get("drop") or 0.0)
     beats, strong = _music_beats(track, m_start, est_len + 2)
-    if beats:       # музыка начинается ровно на долю
+    drop_tl = None
+    if dialog and drop_base is not None:
+        drop_tl = sum(min(sg[1], drop_base) - sg[0] for sg in segs if sg[0] < drop_base)
+        if track and track.get("drop") is not None:
+            m_start = max(0.0, float(track["drop"]) - drop_tl)
+            beats, strong = _music_beats(track, m_start, est_len + 2)
+    elif beats:       # музыка начинается ровно на долю
         first = beats[0]
         m_start += first
         beats = [x - first for x in beats if x - first >= 0]
         strong = [x - first for x in strong if x - first >= 0]
     # музыка играет с обычной скоростью, а видео ускорено: доля музыки в момент t звучит на таймлайне в t·speed
-    sp = float((p.get("uniq") or {}).get("speed", 1.0) or 1.0)
+    sp = 1.0 if dialog else float((p.get("uniq") or {}).get("speed", 1.0) or 1.0)
     beats = [x * sp for x in beats]
     strong = [x * sp for x in strong]
     if cuts.get("mode") == "beat" and not (keep and any(sg.get("manual") for sg in keep.get("segments", []))):
         segs = _snap_segments(segs, beats, cuts.get("snap", 0.2))
     edit: dict = {"version": 1, "preset": preset_id, "category": category, "src": str(base), "offset": offset,
-                  "segments": [{"id": f"v{i}", "in": round(sg[0], 3), "out": round(sg[1], 3), "manual": False}
+                  "segments": [{"id": f"v{i}", "in": round(sg[0], 3), "out": round(sg[1], 3), "manual": False,
+                                **({"vol": sg[2]} if len(sg) > 2 else {})}
                                for i, sg in enumerate(segs)]}
+    if dialog and drop_base is not None:
+        edit["dialog"] = {"payoff_end": round(drop_base, 3), "drop_t": round(drop_tl or 0.0, 3)}
     dur = tl_duration(edit)
-    # субтитры
+    mo = p.get("motion") or {}
+    # субтитры: время каждого слова — из распознавания речи (подсветка/появление ровно когда слово сказано)
     subs = []
-    ph = textmod.phrases([w for w in bw if a - 0.1 <= w[0] <= b], max_chars=18, max_words=3)
+    st0 = subrender.style(style_id)
+    smode = subrender.mode_of(st0)
+    palette = st0.get("palette") or [None]
+    clip_color = palette[seed % len(palette)]
+    if smode == "word":
+        ph = textmod.phrases([w for w in bw if a - 0.1 <= w[0] <= b], max_chars=30, max_words=4, gap=0.6)
+    elif smode == "build":
+        ph = textmod.phrases([w for w in bw if a - 0.1 <= w[0] <= b], max_chars=34, max_words=6, gap=0.6)
+    else:
+        ph = textmod.phrases([w for w in bw if a - 0.1 <= w[0] <= b], max_chars=18, max_words=3)
     for k, pw in enumerate(ph):
         t0 = src_to_tl(edit, pw[0][0])
         t1 = src_to_tl(edit, pw[-1][1])
         if t0 is None or t1 is None:
             continue
         txt = [str(w[2]).strip() for w in pw]
-        sty = style_id if not alt_styles or k % 3 != 2 or preset_id == "static" else alt_styles[k % len(alt_styles)]
-        subs.append({"id": f"s{k}", "t0": round(t0, 3), "t1": round(max(t1 + 0.25, t0 + 0.5), 3), "text": " ".join(txt),
-                     "style": sty, "accent": _accent(txt), "manual": False})
+        if smode in ("word", "build"):
+            sty = style_id            # один стиль на весь клип — как у топовых нарезчиков
+        else:
+            sty = style_id if not alt_styles or k % 3 != 2 or preset_id == "static" else alt_styles[k % len(alt_styles)]
+        wts = []
+        for w in pw:
+            w0, w1 = src_to_tl(edit, w[0]), src_to_tl(edit, w[1])
+            wts.append([round(w0 if w0 is not None else t0, 3), round(w1 if w1 is not None else t1, 3)])
+        sb = {"id": f"s{k}", "t0": round(t0, 3), "t1": round(max(t1 + 0.25, t0 + 0.5), 3), "text": " ".join(txt),
+              "style": sty, "accent": [] if smode == "word" else _accent(txt), "words": wts, "manual": False}
+        if smode == "word":
+            sb["color"] = clip_color
+        elif smode == "build":
+            sb["color"] = palette[(seed + k) % len(palette)]
+            sb["anim"] = r.choice(st0.get("anim") or ["fade"])
+        subs.append(sb)
     for i in range(len(subs) - 1):
         subs[i]["t1"] = round(min(subs[i]["t1"], subs[i + 1]["t0"]), 3)
     # эффекты в ритм (без музыки — по пикам звука)
-    mo = p.get("motion") or {}
     pts = strong or [t for t in (audio_beats or []) if 0 <= t <= dur]
     fx = []
+    if dialog:
+        pts = []
+        if drop_tl is not None and 0.3 < drop_tl < dur - 0.5:
+            if mo.get("flash_first", True):
+                fx.append({"type": "flash", "t0": drop_tl, "t1": drop_tl + 0.12, "amount": 0.7})
+            fx.append({"type": "glow", "t0": drop_tl, "t1": drop_tl + 0.9, "amount": 0.7})
+            after = [x for x in (strong or beats) if drop_tl + 1.5 < x < dur - 0.6]
+            for k, x in enumerate(after):
+                if mo.get("glow_every") and k % (2 * int(mo["glow_every"])) == 0:
+                    fx.append({"type": "glow", "t0": x, "t1": x + mo.get("glow_len", 0.5), "amount": 0.5})
     if pts:
         dz, ds, dg = fx_density(category, "zoom"), fx_density(category, "shake"), fx_density(category, "glow")
         for i, t in enumerate(pts):
@@ -418,6 +647,25 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
             first = next((t for t in pts if t > 0.5), None)
             if first is not None:
                 fx.append({"type": "flash", "t0": first, "t1": first + 0.1, "amount": 0.7})
+    # мем-звуки: по явному поводу в речи или по событию в звуке игры (см. sfxlib)
+    sfx_cfg = p.get("sfx") or {}
+    if sfx_cfg.get("auto") and _sfx_enabled():
+        try:
+            from .. import sfxlib
+            tlw = []
+            for w in bw:
+                if a - 0.05 <= w[0] <= b:
+                    w0, w1 = src_to_tl(edit, w[0]), src_to_tl(edit, w[1])
+                    if w0 is not None and w1 is not None:
+                        tlw.append([w0, w1, w[2]])
+            tle = []
+            for ev in sfx_events or []:          # события звука (удар, выкрик, пауза) — время источника
+                x = src_to_tl(edit, float(ev["t"]) - offset)
+                if x is not None:
+                    tle.append({**ev, "t": x})
+            fx += sfxlib.plan(tlw, dur, sfx_cfg, seed, [t for t in (audio_beats or []) if 0 <= t <= dur], tle)
+        except Exception:  # noqa: BLE001
+            log.exception("sfx plan")
     fx = [{"id": f"f{i}", **{k: (round(v, 3) if isinstance(v, float) else v) for k, v in f.items()}, "manual": False}
           for i, f in enumerate(sorted(fx, key=lambda x: x["t0"]))]
     uq = p.get("uniq") or {}
@@ -426,12 +674,22 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
         "subs": subs, "fx": fx,
         "music": {"track": (track or {}).get("id"), "title": (track or {}).get("title", ""), "start": round(m_start, 3),
                   "volume": mus_cfg.get("volume", 0.45), "duck": mus_cfg.get("duck", 0.55),
-                  "fade_in": mus_cfg.get("fade_in", 0.3), "fade_out": mus_cfg.get("fade_out", 0.8), "manual": False},
+                  "fade_in": mus_cfg.get("fade_in", 0.3), "fade_out": mus_cfg.get("fade_out", 0.8), "manual": False,
+                  **({"boost_at": round(drop_tl, 3), "boost": mus_cfg.get("drop_boost", 1.6)} if drop_tl else {})},
         "orig_volume": p.get("orig_volume", 1.0), "look": lk, "mirror": bool(uq.get("mirror")),
-        "sub_cy": 1290 if p.get("frame") == "stack" else int(H * 0.48),     # со стримером: субтитры в нижней трети игры
-        "zoom_base": mo.get("zoom_base", 1.0), "push_in": mo.get("push_in", 0.0), "speed": uq.get("speed", 1.0),
+        "sub_cy": 1290 if p.get("frame") == "stack" else int(H * float(p.get("sub_y", 0.48))),
+        "censor": bool(p.get("censor", False)),
+        "zoom_base": mo.get("zoom_base", 1.0), "push_in": mo.get("push_in", 0.0),
+        "speed": 1.0 if dialog else uq.get("speed", 1.0),
         "beats": [round(x, 3) for x in beats if x <= dur + 0.5],
     })
+    # надпись-хук сверху: у стримера (вебка+игра) кадр уезжает вниз на HOOK_SHIFT, надпись стоит в освободившейся
+    # полосе под шапкой приложения; внизу уходит размытая полоса, которую всё равно закрывают подпись и кнопки
+    if hook is not None and p.get("hook", True):        # даже пустой: надпись можно дописать в монтажке
+        edit["hook"] = {"text": hook.get("text", ""), "accent_words": int(hook.get("accent_words", 0)),
+                        "shift": HOOK_SHIFT if hook.get("stack") else 0, "manual": False}
+    if keep and (keep.get("hook") or {}).get("manual"):
+        edit["hook"] = keep["hook"]
     if keep:      # ручные субтитры/эффекты/музыка/настройки остаются
         edit["subs"] = [x for x in edit["subs"] if not any(_overlap(x, k) for k in keep.get("subs", []) if k.get("manual"))] + \
             [k for k in keep.get("subs", []) if k.get("manual")]
@@ -444,6 +702,13 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
                 edit[k] = keep[k]
                 edit["manual_" + k] = True
     return edit
+
+
+def _sfx_enabled() -> bool:
+    try:
+        return bool(store().settings().get("sfx_auto", True))
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _overlap(x: dict, y: dict) -> bool:
@@ -463,7 +728,25 @@ def manual_parts(edit: dict) -> list[str]:
     return out
 
 
+def sub_y_for(p: dict, meta: dict, m: dict, s: dict, mode: str) -> int:
+    """Где стоят субтитры. Стример (вебка сверху): прямо на стыке вебки и игры — как у топовых нарезок,
+    не закрывают ни лицо, ни игру. Футаж снизу: на стыке половин. Иначе — по пресету."""
+    frame = p.get("frame", "fit")
+    if frame == "stack" and s.get("stack_cam", True):
+        try:
+            if find_webcam(Path(meta["path"]), max(0.0, m["start"] - PAD), m["end"] + PAD):
+                from . import layout
+                return int(layout.stack_boxes(s, 16 / 9)["h"]) - 14
+        except Exception:  # noqa: BLE001
+            log.debug("seam", exc_info=True)
+        return int(H * 0.62)
+    if frame == "footage":
+        return H // 2
+    return int(H * float(p.get("sub_y", 0.48)))
+
+
 # --- рендер ----------------------------------------------------------------------------------------
+HOOK_SHIFT = 320           # на сколько опускается кадр «вебка+игра», чтобы сверху встала надпись
 def _expr_windows(items: list[dict], speed: float) -> str:
     return "+".join(f"between(t,{i['t0'] / speed:.3f},{i['t1'] / speed:.3f})" for i in items) or "0"
 
@@ -472,9 +755,14 @@ def _look_filters(lk: dict) -> list[str]:
     f = []
     f.append(f"eq=saturation={lk.get('saturation', 1):.3f}:contrast={lk.get('contrast', 1):.3f}:"
              f"brightness={lk.get('brightness', 0):.3f}:gamma={lk.get('gamma', 1):.3f}")
+    if lk.get("curve"):         # кривая: глубокие тени и мягкие света, как у эдитов
+        f.append("curves=all='" + " ".join(f"{a:.2f}/{b:.2f}" for a, b in lk["curve"]) + "'")
     bal = {k: v for k, v in (lk.get("balance") or {}).items() if v}
     if bal:
         f.append("colorbalance=" + ":".join(f"{k}={v:.3f}" for k, v in bal.items()))
+    if lk.get("smooth"):        # сглаживание: убираем шум до резкости, иначе резкость его усилит
+        sm = float(lk["smooth"])
+        f.append(f"hqdn3d={1.5 * sm:.2f}:{1.2 * sm:.2f}:{4 * sm:.2f}:{4 * sm:.2f}")
     if lk.get("clarity"):
         f.append(f"unsharp=13:13:{0.9 * lk['clarity']:.2f}:13:13:0")
     if lk.get("sharpen"):
@@ -508,7 +796,8 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
         for i, sg in enumerate(segs):
             ch.append(f"[vs{i}]trim=start={sg['in']:.3f}:end={sg['out']:.3f},setpts=PTS-STARTPTS[v{i}]")
             if has_a:
-                ch.append(f"[as{i}]atrim=start={sg['in']:.3f}:end={sg['out']:.3f},asetpts=PTS-STARTPTS[a{i}]")
+                vol = f",volume={float(sg['vol']):.3f}" if sg.get("vol") is not None and abs(float(sg["vol"]) - 1) > 1e-3 else ""
+                ch.append(f"[as{i}]atrim=start={sg['in']:.3f}:end={sg['out']:.3f},asetpts=PTS-STARTPTS{vol}[a{i}]")
             cat += f"[v{i}]" + (f"[a{i}]" if has_a else "")
         ch.append(f"{cat}concat=n={k}:v=1:a={1 if has_a else 0}[vc]" + ("[ac]" if has_a else ""))
     else:
@@ -546,6 +835,14 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
     v += _look_filters(lk)
     ch.append(f"[vc]{','.join(v)}[vl]")
     cur = "vl"
+    hk = edit.get("hook") or {}
+    shift = int(hk.get("shift") or 0) if hk.get("text") else 0
+    if shift:   # кадр вниз; сверху — размытое и притемнённое продолжение нижней полосы
+        ch.append(f"[vl]split=2[hm][hb]")
+        ch.append(f"[hb]crop={W}:{shift}:0:{H - shift},gblur=sigma=24,eq=brightness=-0.18:saturation=0.8[htop]")
+        ch.append(f"[hm]crop={W}:{H - shift}:0:0[hmain]")
+        ch.append("[htop][hmain]vstack=inputs=2,format=yuv420p[vsh]")
+        cur = "vsh"
     glows = [f for f in edit.get("fx", []) if f["type"] == "glow"]
     bloom = float(lk.get("bloom", 0) or 0)
     if bloom > 0.01 or glows:
@@ -570,13 +867,26 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
         ch.append(f"[{cur}]{','.join(post)}[vp]")
         cur = "vp"
     work = paths.TEMP / f"m_{out.stem}_{uuid.uuid4().hex[:6]}"
-    track = subrender.build_track(work, dur, edit.get("subs", []), speed, cy=edit.get("sub_cy"))
+    cy = edit.get("sub_cy")
+    if shift and cy is not None:        # субтитры едут вместе с кадром
+        cy = int(cy) + shift
+    track = subrender.build_track(work, dur, edit.get("subs", []), speed, cy=cy,
+                                  do_censor=bool(edit.get("censor") or s.get("censor")))
     if track:
+        track, ty = track
         idx = len(inputs)
         inputs.append(["-f", "concat", "-safe", "0", "-i", str(track)])
         ch.append(f"[{idx}:v]format=rgba,fps={FPS},setpts=PTS-STARTPTS[txt]")
-        ch.append(f"[{cur}][txt]overlay=0:0:eof_action=repeat[vt]")
+        ch.append(f"[{cur}][txt]overlay=0:{ty}:eof_action=repeat[vt]")
         cur = "vt"
+    if hk.get("text"):
+        hp = textmod.hook_png(hk["text"], work / "hook.png", accent_words=int(hk.get("accent_words", 0)))
+        if hp:
+            idx = len(inputs)
+            inputs.append(["-loop", "1", "-t", f"{dur:.3f}", "-i", str(hp[0])])
+            ch.append(f"[{idx}:v]format=rgba,fade=t=in:st=0:d=0.25:alpha=1[hk]")
+            ch.append(f"[{cur}][hk]overlay=0:{hp[1]}:shortest=1[vh]")
+            cur = "vh"
     ch.append(f"[{cur}]format=yuv420p[vout]")
     # звук
     amap = []
@@ -591,6 +901,21 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
                 mfile = None
         except Exception:  # noqa: BLE001
             mfile = None
+    sfx = []
+    for f in edit.get("fx", []):
+        if f.get("type") == "sfx":
+            try:
+                from .. import sfxlib
+                au = sfxlib.audio_for(f)
+            except Exception:  # noqa: BLE001
+                au = None
+            if au and f["t0"] / speed < dur - 0.05:
+                sfx.append((f, *au))
+    if sfx and not has_a and not mfile:      # звуки есть, а дорожки нет — подложим тишину
+        idx = len(inputs)
+        inputs.append(["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"])
+        ch.append(f"[{idx}:a]anull[ac]")
+        has_a = True
     if has_a or mfile:
         parts = []
         if has_a:
@@ -601,20 +926,36 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
             idx = len(inputs)
             inputs.append(["-ss", f"{float(mus.get('start', 0)):.3f}", "-i", str(mfile)])
             fo = max(0.0, dur - float(mus.get("fade_out", 0.8)))
+            boost = ""
+            if mus.get("boost_at") and float(mus.get("boost", 1)) > 1.01:     # кульминация: трек раскрывается
+                bt = float(mus["boost_at"]) / speed
+                boost = f"volume='1+{float(mus['boost']) - 1:.3f}*min(1,max(0,(t-{bt - 0.25:.3f})/0.25))':eval=frame,"
             parts.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={dur + 0.1:.3f},"
-                         f"volume={float(mus.get('volume', 0.45)):.3f},afade=t=in:d={float(mus.get('fade_in', 0.3)):.2f},"
+                         f"volume={float(mus.get('volume', 0.45)):.3f},{boost}afade=t=in:d={float(mus.get('fade_in', 0.3)):.2f},"
                          f"afade=t=out:st={fo:.2f}:d={float(mus.get('fade_out', 0.8)):.2f}[mu]")
             if has_a and float(mus.get("duck", 0)) > 0.01:
                 ratio = 1 + 14 * float(mus["duck"])
                 parts.append("[ao]asplit=2[ao1][ao2]")
                 parts.append(f"[mu][ao2]sidechaincompress=threshold=0.025:ratio={ratio:.1f}:attack=15:release=380[md]")
-                parts.append("[ao1][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                parts.append("[ao1][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[aout]")
             elif has_a:
-                parts.append("[ao][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+                parts.append("[ao][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[aout]")
             else:
-                parts.append("[mu]anull[aout]")
+                parts.append("[mu]loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[aout]")
         else:
-            parts.append("[ao]anull[aout]")
+            parts.append("[ao]loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[aout]")
+        if sfx:
+            parts[-1] = parts[-1].rsplit("[aout]", 1)[0] + "[amain]"
+            labels = ["[amain]"]
+            for j, (f, file, ln, vol) in enumerate(sfx):
+                idx = len(inputs)
+                inputs.append(["-i", str(file)])
+                ms = int(round(f["t0"] / speed * 1000))
+                fo = max(0.0, ln - 0.08)
+                parts.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={ln:.3f},"
+                             f"afade=t=out:st={fo:.3f}:d=0.08,volume={vol:.3f},adelay={ms}|{ms}[sx{j}]")
+                labels.append(f"[sx{j}]")
+            parts.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.2:LRA=11,aresample=48000[aout]")
         ch.append(";".join(parts))
         amap = ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
@@ -642,24 +983,54 @@ def render_edit(edit: dict, out: Path, s: dict | None = None, ctx=None, frac=(0.
 
 # --- из пайплайна ---------------------------------------------------------------------------------
 def make(meta: dict, tr, m: dict, s: dict, mode: str, out: Path, seed: int, ctx, frac, category: str,
-         preset_id: str | None = None, sig=None, words=None) -> dict:
+         preset_id: str | None = None, sig=None, words=None, hook: dict | None = None) -> dict:
     """Клип через монтаж. -> info для produce(): edit, montage-метаданные, words."""
     from . import dopamine, transcribe, uniq as uqm
     preset_id = preset_id or preset_for(category)
     f0, f1 = frac
     mid = f0 + (f1 - f0) * 0.55
-    base, offset = make_base(meta, m, s, mode, seed, ctx, (f0, mid), _resolved(preset_id, category).get("frame", "fit"))
+    rp = _resolved(preset_id, category)
+    base, offset = make_base(meta, m, s, mode, seed, ctx, (f0, mid), rp.get("frame", "fit"), rp.get("footage", "gameplay"))
     words = words if words is not None else (transcribe.words_in(tr, m["start"] - PAD, m["end"] + PAD) if tr else [])
     ab = []
     if sig is not None:
         ab = [bt["t"] for bt in dopamine.beats(sig, None, None, m["start"], m["end"], max_n=6)]
+    evs = []
+    if sig is not None and (rp.get("sfx") or {}).get("auto"):
+        try:
+            from .. import sfxlib
+            evs = sfxlib.events(sig, m["start"], m["end"], words)
+        except Exception:  # noqa: BLE001
+            log.exception("sfx events")
+    motion = None
+    if (rp.get("cuts") or {}).get("mode") == "dialog":
+        try:
+            from . import film
+            motion = film.visual(Path(meta["path"]))
+        except Exception:  # noqa: BLE001
+            log.debug("visual", exc_info=True)
     edit = build_edit(base=str(base), offset=offset, clip_start=m["start"], clip_end=m["end"], words=words,
-                      category=category, preset_id=preset_id, seed=seed, audio_beats=ab)
+                      category=category, preset_id=preset_id, seed=seed, audio_beats=ab, sfx_events=evs,
+                      hook=_hook_ctx(hook, rp, meta, m, s), payoff_end=m.get("payoff_end"), motion=motion)
+    edit["sub_cy"] = sub_y_for(_resolved(preset_id, category), meta, m, s, mode)
     up = uqm.params(uqm.levels_of(s), seed)
     render_edit(edit, out, s, ctx, (mid, f1), "Монтирую клип", up)
     record(category, "auto", preset_id)
     return {"edit": edit, "uniq": up, "montage": {"preset": preset_id, "category": category,
                                                   "preset_name": presets().get(preset_id, {}).get("name", preset_id)}}
+
+
+def _hook_ctx(hook: dict | None, p: dict, meta: dict, m: dict, s: dict) -> dict | None:
+    """Стоит ли кадр «вебка сверху, игра снизу» (тогда кадр сдвигается под надпись)."""
+    if hook is None:
+        return None
+    stack = False
+    if p.get("frame") == "stack" and s.get("stack_cam", True):
+        try:
+            stack = bool(find_webcam(Path(meta["path"]), max(0.0, m["start"] - PAD), m["end"] + PAD))
+        except Exception:  # noqa: BLE001
+            stack = False
+    return {**hook, "stack": stack}
 
 
 def rerender(clip: dict, edit: dict) -> dict:
@@ -732,7 +1103,10 @@ def sanitize(edit: dict, base_len: float | None = None) -> dict:
         if base_len:
             a, b = max(0.0, a), min(base_len, b)
         if b - a >= 0.2:
-            segs.append({**sg, "id": sg.get("id") or f"v{i}", "in": round(a, 3), "out": round(b, 3)})
+            seg = {**sg, "id": sg.get("id") or f"v{i}", "in": round(a, 3), "out": round(b, 3)}
+            if sg.get("vol") is not None:
+                seg["vol"] = max(0.0, min(2.0, float(sg["vol"])))
+            segs.append(seg)
     if not segs:
         raise ValueError("В монтаже не осталось видео")
     e["segments"] = segs
@@ -740,8 +1114,16 @@ def sanitize(edit: dict, base_len: float | None = None) -> dict:
     e["subs"] = sorted([{**x, "t0": max(0.0, float(x["t0"])), "t1": min(tl, float(x["t1"]))} for x in e.get("subs") or []
                         if float(x["t1"]) > float(x["t0"]) + 0.05 and (x.get("text") or "").strip()], key=lambda x: x["t0"])
     e["fx"] = [{**x, "t0": max(0.0, float(x["t0"])), "t1": min(tl, float(x["t1"]))} for x in e.get("fx") or []
-               if x.get("type") in ("zoom", "shake", "flash", "glow") and float(x["t1"]) > float(x["t0"])]
+               if x.get("type") in ("zoom", "shake", "flash", "glow", "sfx") and float(x["t1"]) > float(x["t0"])
+               and (x.get("type") != "sfx" or x.get("sound"))]
     e["speed"] = max(0.8, min(1.2, float(e.get("speed") or 1.0)))
     e["zoom_base"] = max(1.0, min(1.2, float(e.get("zoom_base") or 1.0)))
     e["orig_volume"] = max(0.0, min(2.0, float(e.get("orig_volume", 1.0))))
+    if isinstance(e.get("hook"), dict):
+        h = e["hook"]
+        e["hook"] = {"text": re.sub(r"\s+", " ", str(h.get("text") or "")).strip()[:48],
+                     "accent_words": max(0, min(4, int(h.get("accent_words") or 0))),
+                     "shift": HOOK_SHIFT if int(h.get("shift") or 0) else 0, "manual": bool(h.get("manual"))}
+    else:
+        e.pop("hook", None)
     return e

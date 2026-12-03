@@ -12,7 +12,7 @@ from . import layout, media
 log = logging.getLogger("klipper.render")
 
 FPS = 30
-BITRATES = {"high": ("10M", "14M"), "medium": ("6M", "9M"), "small": ("3.5M", "5M")}
+BITRATES = {"high": ("14M", "18M"), "medium": ("6M", "9M"), "small": ("3.5M", "5M")}
 _enc: str | None = None
 HW_ENCODERS = ["h264_videotoolbox", "h264_nvenc", "h264_qsv", "h264_amf"]
 
@@ -73,6 +73,26 @@ def _rgb(h: str) -> str:
     return "0x" + (h or "#FFFFFF").lstrip("#")[:6]
 
 
+def enhance_pre(ratio: float) -> str:
+    """Перед апскейлом: лёгкое шумоподавление, чтобы шум и блоки сжатия не раздувались вместе с картинкой."""
+    if ratio < 1.12:
+        return ""
+    return "hqdn3d=1.6:1.3:4:4," if ratio > 1.7 else "hqdn3d=1.0:0.8:3:3,"
+
+
+def enhance_post(ratio: float) -> str:
+    """После апскейла: адаптивная резкость (CAS) — возвращает детали без ореолов и «вырвиглазного» пересвета."""
+    if ratio < 1.12:
+        return ""
+    return f",cas={min(0.7, 0.28 + 0.22 * (ratio - 1)):.2f}"
+
+
+def upscale_scale(dw: int, dh: int, ratio: float, enhance: bool) -> str:
+    if not enhance or ratio < 1.12:
+        return f"scale={dw}:{dh}:flags=bicubic"
+    return f"{enhance_pre(ratio)}scale={dw}:{dh}:flags=lanczos{enhance_post(ratio)}"
+
+
 def _cover_scale(dw: int, dh: int) -> str:
     return f"scale={dw}:{dh}:force_original_aspect_ratio=increase:flags=bicubic,crop={dw}:{dh}"
 
@@ -81,7 +101,7 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
           filler: Path | None = None, picture: tuple[str, list[int]] | None = None, particles: Path | None = None,
           size: tuple[int, int] = (1080, 1920), bitrate: str = "high", audio_extra: Path | None = None,
           extra_audio_gain: float = 0.25, video_only_preview: bool = False, uniq: dict | None = None,
-          dopa: dict | None = None) -> list[str]:
+          dopa: dict | None = None, enhance: bool = True) -> list[str]:
     """dur — длительность ГОТОВОГО клипа. uniq["speed"] > 1 берёт из источника dur·speed секунд и ускоряет.
     dopa: {"vf": [...], "stickers": [...], "sfx": [...], "hook": png|None} из dopamine.py."""
     from . import uniq as uq
@@ -144,7 +164,8 @@ def build(src: Path, start: float, dur: float, geo: dict, out: Path, *, track: P
     for p in geo["pieces"]:
         w, h, x, y = _box(p, k, sw, sh)
         dx, dy, dw, dh = p[4:8]
-        chains.append(f"[{labels[li]}]crop={w}:{h}:{x}:{y},scale={_ev(dw)}:{_ev(dh)}:flags=bicubic[p{li}]")
+        ratio = max(dw / max(1, w), dh / max(1, h))      # во сколько раз кусок растягивается (вебка — сильно)
+        chains.append(f"[{labels[li]}]crop={w}:{h}:{x}:{y},{upscale_scale(_ev(dw), _ev(dh), ratio, enhance)}[p{li}]")
         ov(f"p{li}", dx, dy)
         li += 1
     for sbox, dbox in hides:
@@ -311,6 +332,20 @@ def render(src: Path, start: float, dur: float, geo: dict, out: Path, ctx=None, 
             raise
     tmp.replace(out)
     return out
+
+
+def upscale_file(path: Path, w: int = 1440, h: int = 2560, ctx=None) -> Path:
+    """Готовый клип 1080×1920 → 1440×2560 (QHD): lanczos + мягкая адаптивная резкость, звук без перекодирования."""
+    sw, sh, _ = media.probe_video(path)
+    if not sw or sw >= w:
+        return path
+    tmp = path.with_name(path.stem + ".qhd.mp4")
+    cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(path),
+           "-vf", f"scale={w}:{h}:flags=lanczos,cas=0.35,format=yuv420p", "-map", "0:v", "-map", "0:a?", "-c:a", "copy",
+           *encoder_args("24M", "32M"), "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-tag:v", "avc1", str(tmp)]
+    run(cmd, ctx, media.duration(path) or 0, "Повышаю чёткость", (0.0, 1.0))
+    tmp.replace(path)
+    return path
 
 
 def thumb(clip: Path, t: float, out: Path) -> Path:

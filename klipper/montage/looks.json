@@ -1,5 +1,5 @@
 {
-  "_doc": "Цветовые «луки» для монтажа. Значения — параметры ffmpeg: eq (saturation/contrast/brightness/gamma), colorbalance (rs/gs/bs — тени, rm/gm/bm — средние, rh/gh/bh — света), sharpen (сила unsharp 0..1.6), clarity (локальный контраст 0..1), bloom (свечение светлых участков 0..1), grain (зерно 0..12), vignette (0..1). Снято со скриншотов популярных Shorts.",
+  "_doc": "Цветовые «луки» для монтажа. Значения — параметры ffmpeg: eq (saturation/contrast/brightness/gamma), colorbalance (rs/gs/bs — тени, rm/gm/bm — средние, rh/gh/bh — света), sharpen (сила unsharp 0..1.6), clarity (локальный контраст 0..1), bloom (свечение светлых участков 0..1), grain (зерно 0..12), vignette (0..1). Снято со скриншотов популярных Shorts. smooth — сглаживание шума перед резкостью (0..1), чтобы чёткость не превращалась в «песок».",
   "warm_red": {
     "name": "Тёплый красный (драма)",
     "saturation": 1.12,
@@ -108,5 +108,199 @@
     "bloom": 0.0,
     "grain": 2,
     "vignette": 0.0
+  },
+  "stream_hd": {
+    "name": "Стрим HD (чётко, сочно)",
+    "saturation": 1.14,
+    "contrast": 1.08,
+    "brightness": 0.0,
+    "gamma": 0.98,
+    "balance": {
+      "bs": 0.02,
+      "rh": 0.01
+    },
+    "smooth": 0.35,
+    "sharpen": 0.75,
+    "clarity": 0.45,
+    "bloom": 0.12,
+    "grain": 0,
+    "vignette": 0.12
+  },
+  "react_clean": {
+    "name": "Реакция (естественно)",
+    "saturation": 1.08,
+    "contrast": 1.05,
+    "brightness": 0.0,
+    "gamma": 1.0,
+    "balance": {},
+    "smooth": 0.3,
+    "sharpen": 0.6,
+    "clarity": 0.3,
+    "bloom": 0.0,
+    "grain": 0,
+    "vignette": 0.0
+  },
+  "edit_punch": {
+    "name": "Эдит: контраст и детали",
+    "saturation": 1.06,
+    "contrast": 1.2,
+    "brightness": -0.03,
+    "gamma": 0.93,
+    "balance": {
+      "rs": -0.02,
+      "bs": 0.04,
+      "rh": 0.03,
+      "bh": -0.02
+    },
+    "smooth": 0.2,
+    "sharpen": 1.15,
+    "clarity": 0.7,
+    "bloom": 0.32,
+    "grain": 3,
+    "vignette": 0.4
+  },
+  "edit_teal": {
+    "name": "Эдит: холодный бирюзовый",
+    "saturation": 0.86,
+    "contrast": 1.16,
+    "brightness": -0.02,
+    "gamma": 0.95,
+    "balance": {
+      "rs": -0.07,
+      "gs": 0.02,
+      "bs": 0.06,
+      "rm": -0.04,
+      "gm": 0.02,
+      "bm": 0.03,
+      "rh": 0.03,
+      "bh": -0.02
+    },
+    "smooth": 0.2,
+    "sharpen": 1.0,
+    "clarity": 0.6,
+    "bloom": 0.3,
+    "grain": 4,
+    "vignette": 0.45
+  },
+  "edit_warm": {
+    "name": "Эдит: тёплый кинематограф",
+    "saturation": 1.1,
+    "contrast": 1.17,
+    "brightness": -0.02,
+    "gamma": 0.94,
+    "balance": {
+      "rs": 0.1,
+      "gs": -0.02,
+      "bs": -0.08,
+      "rm": 0.06,
+      "bm": -0.05,
+      "rh": 0.05,
+      "bh": -0.04
+    },
+    "smooth": 0.2,
+    "sharpen": 1.1,
+    "clarity": 0.65,
+    "bloom": 0.36,
+    "grain": 4,
+    "vignette": 0.45
+  },
+  "edit_red_drama": {
+    "name": "Эдит: красная драма (как Ezhmo)",
+    "saturation": 0.85,
+    "contrast": 1.15,
+    "brightness": -0.03,
+    "gamma": 0.95,
+    "balance": {
+      "rs": 0.04,
+      "gs": -0.02,
+      "bs": -0.03,
+      "rm": 0.16,
+      "gm": -0.05,
+      "bm": -0.09,
+      "rh": 0.08,
+      "gh": -0.02,
+      "bh": -0.07
+    },
+    "smooth": 0.1,
+    "sharpen": 1.2,
+    "clarity": 0.78,
+    "bloom": 0.16,
+    "grain": 2,
+    "vignette": 0.55,
+    "curve": [
+      [
+        0,
+        0
+      ],
+      [
+        0.12,
+        0.02
+      ],
+      [
+        0.35,
+        0.22
+      ],
+      [
+        0.65,
+        0.6
+      ],
+      [
+        0.9,
+        0.88
+      ],
+      [
+        1,
+        0.95
+      ]
+    ]
+  },
+  "edit_dark_teal": {
+    "name": "Эдит: тёмный бирюзовый (как Финал)",
+    "saturation": 0.7,
+    "contrast": 1.15,
+    "brightness": -0.03,
+    "gamma": 0.95,
+    "balance": {
+      "rs": -0.04,
+      "gs": 0.02,
+      "bs": 0.05,
+      "rm": -0.07,
+      "gm": 0.01,
+      "bm": 0.04,
+      "rh": 0.04,
+      "bh": -0.03
+    },
+    "smooth": 0.1,
+    "sharpen": 1.2,
+    "clarity": 0.78,
+    "bloom": 0.14,
+    "grain": 2,
+    "vignette": 0.55,
+    "curve": [
+      [
+        0,
+        0
+      ],
+      [
+        0.12,
+        0.02
+      ],
+      [
+        0.35,
+        0.2
+      ],
+      [
+        0.65,
+        0.58
+      ],
+      [
+        0.9,
+        0.86
+      ],
+      [
+        1,
+        0.94
+      ]
+    ]
   }
 }

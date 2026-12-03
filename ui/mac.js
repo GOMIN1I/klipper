@@ -226,6 +226,8 @@
     $("speechLang").value = S.language || "ru";
     $("cookiesBrowser").value = S.cookies_browser || "";
     $("bitrate").value = S.bitrate || "high";
+    $("maxHeight").value = String(S.max_height || 1080);
+    $("outRes").value = String(S.out_res || "1080");
     if (document.activeElement !== $("nameTpl")) $("nameTpl").value = S.name_template || "";
   }
   $("whisperModel").onchange = async () => {
@@ -239,6 +241,8 @@
   $("speechLang").onchange = () => save({ language: $("speechLang").value });
   $("cookiesBrowser").onchange = () => save({ cookies_browser: $("cookiesBrowser").value });
   $("bitrate").onchange = () => save({ bitrate: $("bitrate").value });
+  $("maxHeight").onchange = () => save({ max_height: Number($("maxHeight").value) });
+  $("outRes").onchange = () => save({ out_res: $("outRes").value });
   $("nameTpl").onchange = () => save({ name_template: $("nameTpl").value.trim() || "{источник}_{дата}_{n}_{score}" });
   $("claudeKeySave").onclick = async () => {
     const r = await api.set_claude_key($("claudeKey").value.trim());

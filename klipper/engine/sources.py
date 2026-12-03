@@ -153,6 +153,68 @@ def playlist(url: str, s: dict | None = None) -> list[dict]:
     return out
 
 
+_TC = re.compile(r"^[\s>\-–—•▶►●*]*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:.)]*\s*(.*)$")
+
+
+def parse_timecodes(text: str) -> list[dict]:
+    """Таймкоды из описания видео («12:34 Название» построчно) -> [{"s": секунды, "title": ...}]. Нужно ≥3 по возрастанию."""
+    out: list[dict] = []
+    for line in (text or "").splitlines():
+        m = _TC.match(line)
+        if not m:
+            continue
+        parts = [int(x) for x in m.group(1).split(":")]
+        sec = parts[-1] + parts[-2] * 60 + (parts[-3] * 3600 if len(parts) == 3 else 0)
+        if out and sec <= out[-1]["s"]:
+            continue
+        out.append({"s": float(sec), "title": m.group(2).strip()[:80]})
+    return out if len(out) >= 3 else []
+
+
+def extras_of(d: dict) -> dict:
+    """Что YouTube знает о видео и бесплатно отдаёт: главы/таймкоды автора и «самые пересматриваемые места»."""
+    heat = []
+    for h in d.get("heatmap") or []:
+        try:
+            heat.append([float(h["start_time"]), float(h["end_time"]), float(h["value"])])
+        except (KeyError, TypeError, ValueError):
+            continue
+    chapters = []
+    for c in d.get("chapters") or []:
+        try:
+            chapters.append({"s": float(c["start_time"]), "title": str(c.get("title") or "")[:80]})
+        except (KeyError, TypeError, ValueError):
+            continue
+    if len(chapters) < 3:
+        chapters = parse_timecodes(d.get("description") or "")
+    return {"heatmap": heat, "chapters": chapters}
+
+
+def fetch_extras(url: str, s: dict | None = None) -> dict:
+    """То же без скачивания (для видео, скачанных раньше). Кэш на диске; при любой ошибке — пусто."""
+    cache = paths.CACHE / ("extras_" + hashlib.md5(url.encode()).hexdigest()[:16] + ".json")
+    try:
+        if cache.exists():
+            return json.loads(cache.read_text())
+        import yt_dlp
+        with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True)) as y:
+            d = y.extract_info(url, download=False)
+        ex = extras_of(d or {})
+        cache.write_text(json.dumps(ex))
+        return ex
+    except Exception as e:  # noqa: BLE001
+        log.info("extras unavailable: %s", e)
+        return {}
+
+
+def _format(max_height: int) -> str:
+    """До 1080p берём H.264 (быстро режется), выше — что есть (на YouTube 1440p/4K бывают только VP9/AV1)."""
+    h = int(max_height or 1080)
+    if h <= 1080:
+        return f"bv*[height<={h}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b"
+    return f"bv*[height<={h}]+ba[ext=m4a]/bv*[height<={h}]+ba/b[height<={h}]/b"
+
+
 def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = None, max_height: int = 1080) -> dict:
     """Скачивает видео в кэш (повторно не качает). -> {path, title, duration, uploader, id, chat}"""
     import yt_dlp
@@ -173,9 +235,10 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
             frac = (d.get("downloaded_bytes", 0) / tot) if tot else None
             ctx.progress("Скачиваю видео", None if frac is None else min(0.99, frac) * 0.3)
 
-    opts = _ydl_opts(s, outtmpl=str(folder / "video.%(ext)s"), progress_hooks=[hook],
-                     format=f"bv*[height<={max_height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={max_height}]+ba/"
-                            f"b[height<={max_height}]/b",
+    opts = _ydl_opts(s, outtmpl=str(folder / "video.%(ext)s"), progress_hooks=[hook], retries=15,
+                     http_chunk_size=10 * 1024 * 1024,      # короткими запросами: YouTube реже рвёт соединение
+                     extractor_retries=5,
+                     format=_format(max_height),
                      merge_output_format="mp4", writesubtitles=False)
     if section:
         from yt_dlp.utils import download_range_func
@@ -194,7 +257,7 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
     meta = {"path": str(files[0]), "title": d.get("title") or "video", "duration": d.get("duration"),
             "uploader": d.get("uploader") or d.get("channel") or "", "id": d.get("id"),
             "extractor": (d.get("extractor_key") or "").lower(), "webpage_url": d.get("webpage_url") or url,
-            "upload_date": d.get("upload_date") or ""}
+            "upload_date": d.get("upload_date") or "", **extras_of(d)}
     meta_f.write_text(json.dumps(meta, ensure_ascii=False))
     return meta
 

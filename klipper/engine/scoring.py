@@ -13,7 +13,8 @@ EXCLAIM = ["ого", "вау", "жесть", "офигеть", "охренеть
            "мама", "боже", "господи", "стоп", "что", "как", "бля", "блять", "пиздец", "нихуя", "ахуеть", "хуя",
            "ебать", "сука", "wow", "omg", "what", "no way", "lol"]
 MAT = ["бля", "блять", "блядь", "пизд", "хуй", "хуе", "хуя", "ебат", "ебан", "еба", "сука", "нахуй", "похуй", "мудак",
-       "пидор", "залуп", "ебл", "fuck", "shit"]
+       "пидор", "залуп", "ебл", "заеб", "уеб", "выеб", "проеб", "наеб", "съеб", "отъеб", "доеб", "поеб", "ебу", "ебё",
+       "ебн", "нихуя", "нихуе", "охуе", "ахуе", "охуи", "ахуи", "нахер", "fuck", "shit"]
 CASINO = ["казино", "казик", "слот", "рулетк", "ставк", "ставлю", "бонуск", "бонус бай", "депозит", "промокод", "занос",
           "заносы", "фриспин", "букмекер", "1xbet", "мелбет", "пинап", "pin up", "stake", "лудик", "лудомани", "скаттер"]
 
@@ -24,9 +25,9 @@ ENDINGS = sorted(["иями", "ями", "ами", "ией", "иям", "ием", 
                   "ел", "ло", "ла", "ли", "а", "я", "о", "е", "ы", "и", "у", "ю", "ь", "й"], key=len, reverse=True)
 
 TAG_OF = {"gun": "стрельба", "laugh": "смех", "chat": "чат", "scream": "крик", "impact": "удары", "shout": "громкость",
-          "react": "восклицания", "words": "слова"}
+          "react": "восклицания", "words": "слова", "replay": "пересматривают"}
 BASE_W = {"chat": 0.7 * 3, "gun": 2.0, "laugh": 1.5, "scream": 1.2, "impact": 0.8, "shout": 0.6, "react": 1.0,
-          "words": 2.5}
+          "words": 2.5, "replay": 2.0}
 
 
 def norm(w: str) -> str:
@@ -118,7 +119,25 @@ def word_curves(tr: dict | None, n: int, keywords: str) -> tuple[np.ndarray, np.
     return _smooth(react, 3), _smooth(words, 3)
 
 
-def interest(sig: dict, chat: list[float], tr: dict | None, s: dict, mode: str = "twitch") -> tuple[np.ndarray, dict]:
+def heat_curve(heat: list | None, n: int) -> np.ndarray:
+    """«Самые пересматриваемые места» YouTube → кривая интереса: только то, что заметно выше среднего."""
+    out = np.zeros(n)
+    if not heat or len(heat) < 8:
+        return out
+    vals = np.array([x[2] for x in heat], dtype=float)
+    base = float(np.median(vals))
+    top = float(vals.max())
+    if top - base < 0.05:
+        return out
+    for a, b, v in heat:
+        i, j = max(0, int(a / BIN)), min(n, int(b / BIN) + 1)
+        if j > i:
+            out[i:j] = np.maximum(out[i:j], max(0.0, (v - base) / (top - base)) * 4.0)
+    return out
+
+
+def interest(sig: dict, chat: list[float], tr: dict | None, s: dict, mode: str = "twitch",
+             hints: dict | None = None) -> tuple[np.ndarray, dict]:
     n = len(sig["t"])
     curves = {
         "gun": sig["gun"], "laugh": sig["laugh"], "scream": sig["scream"], "impact": sig["impact"],
@@ -126,6 +145,8 @@ def interest(sig: dict, chat: list[float], tr: dict | None, s: dict, mode: str =
         "chat": chat_curve(chat, n, float(s.get("chat_delay_seconds", 5))) if mode == "twitch" else np.zeros(n),
     }
     curves["react"], curves["words"] = word_curves(tr, n, s.get("keywords", ""))
+    if (hints or {}).get("heat"):
+        curves["replay"] = heat_curve(hints["heat"], n)
     sliders = s.get("sliders") or {}
     total = np.zeros(n)
     parts = {}

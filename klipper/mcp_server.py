@@ -186,7 +186,7 @@ async def cut_video(source: str, ctx: Context, mode: str = "auto", clips: int | 
     "Быстрее, чем cut_video; повторный анализ того же видео берётся из кэша."))
 async def analyze_video(source: str, ctx: Context, clips: int = 8, mode: str = "auto",
                         max_seconds: int | None = None) -> dict:
-    from .engine import analysis, scoring, sources
+    from .engine import analysis, curate, scoring, sources
     tab, _ = _resolve_mode(source, mode)
     s = st.tab_view(_store().settings(), "twitch" if tab == "twitch" else "video")
     pre = "" if tab == "twitch" else "v_"
@@ -198,19 +198,21 @@ async def analyze_video(source: str, ctx: Context, clips: int = 8, mode: str = "
     def work():
         meta = analysis.resolve(source, s, bridge.inner)
         an = analysis.analyze(meta, s, bridge.inner)
-        total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, tab)
-        ms, _ = scoring.pick_moments(total, parts, meta["duration"], s, an["tr"], an["quiet"], mode=tab)
-        return meta, an, ms
+        hints = analysis.hints(meta)
+        total, parts = scoring.interest(an["sig"], an["chat"], an["tr"], s, tab, hints)
+        ms, _, info = curate.pick(total, parts, meta["duration"], s, an, hints, mode=tab)
+        return meta, an, ms, info
 
     from .jobs import UserError
     try:
-        meta, an, ms = await asyncio.to_thread(work)
+        meta, an, ms, info = await asyncio.to_thread(work)
     except UserError as e:
         return {"error": str(e)}
     return {"title": meta["title"], "duration": _hms(meta["duration"]),
             "language": (an["tr"] or {}).get("lang"), "chat_messages": len(an["chat"]),
             "moments": [{"start": _hms(m["start"]), "end": _hms(m["end"]), "start_s": m["start"], "end_s": m["end"],
-                         "score": m["score"], "why": m["why"], "text": m["text"][:400]} for m in ms]}
+                         "score": m["score"], "viral": m.get("viral_pre"), "why": m["why"], "text": m["text"][:400]}
+                        for m in ms], "note": info.get("note", "")}
 
 
 @server.tool(description="Расшифровка речи видео (Whisper, с кэшем). start/end — отрезок в секундах.")
