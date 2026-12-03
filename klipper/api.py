@@ -10,7 +10,6 @@ import logging
 import shutil
 import time
 import uuid
-import zipfile
 from pathlib import Path
 
 from . import assets, events, jobs, osutil, paths, server, settings as st
@@ -444,17 +443,27 @@ class Api:
 
     @safe
     def make_report(self, note=""):
-        name = f"Клиппер-отчёт-{dt.datetime.now():%Y%m%d-%H%M}.zip"
-        out = Path.home() / "Desktop" / name
-        s = store().settings()
-        info = {"version": paths.VERSION, "note": note, "system": osutil.system_info(),
-                "ffmpeg": paths.FFMPEG, "settings": {k: v for k, v in s.items() if "key" not in k}}
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-            if paths.LOG_FILE.exists():
-                z.write(paths.LOG_FILE, "log.txt")
-            z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=2))
+        from . import report
+        out = report.make(note)
         osutil.reveal(str(out))
-        return {"name": name}
+        return {"name": out.name, "path": str(out), "where": str(out.parent), "text": report.summary_text()}
+
+    @safe
+    def selfcheck(self, net=True):
+        from . import selfcheck
+        res = selfcheck.run(net=bool(net), progress=lambda name, f: events.emit("selfcheck_progress", name=name, frac=f))
+        return {**res, "text": selfcheck.as_text(res)}
+
+    @safe
+    def selfcheck_last(self):
+        from . import selfcheck
+        res = selfcheck.last()
+        return {**res, "text": selfcheck.as_text(res)} if res else {}
+
+    @safe
+    def report_text(self):
+        from . import report
+        return {"text": report.summary_text()}
 
     @safe
     def update_info(self):

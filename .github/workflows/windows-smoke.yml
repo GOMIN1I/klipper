@@ -1,14 +1,16 @@
 name: windows-smoke
+# Полный прогон на чистой Windows при каждом пуше в main: установка как у пользователя, самопроверка,
+# настоящая нарезка файла (эмодзи и кириллица в имени) и отрезка свежей записи Twitch.
+# Программа работает БЕЗ PYTHONUTF8 — как у людей: так ловятся ошибки кодировки (cp1251), невидимые на Mac.
 on:
   push:
-    branches: [win-smoke]
+    branches: [main, win-smoke]
   workflow_dispatch:
 
 jobs:
   smoke:
     runs-on: windows-latest
-    env:
-      PYTHONUTF8: '1'
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -19,12 +21,15 @@ jobs:
           - name: cyrillic-and-spaces
             install_dir: 'C:\Users\Артём Иванов\Документы\Клиппер'
             appdata: 'C:\Users\Артём Иванов\AppData\Roaming'
+    env:
+      KLIPPER_DEBUG: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - name: Build Windows package (as for the user)
         shell: pwsh
+        env: { PYTHONUTF8: '1' }     # только сборщик пакета, не сама программа
         run: |
           python -m pip install pillow
           python packaging/windows/build_windows.py
@@ -39,18 +44,70 @@ jobs:
           Get-ChildItem $d | Select-Object -First 30 | Format-Table Name
       - name: First-run setup (setup.ps1) with test APPDATA
         shell: pwsh
-        env: { PYTHONUTF8: '1' }
         run: |
           $env:APPDATA = '${{ matrix.appdata }}'
           New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
           & powershell -NoProfile -ExecutionPolicy Bypass -File "${{ matrix.install_dir }}\setup.ps1"
           Write-Host "setup exit code: $LASTEXITCODE"
           exit $LASTEXITCODE
+      - name: Self-check (no UTF-8 mode, as for users)
+        shell: pwsh
+        run: |
+          $env:APPDATA = '${{ matrix.appdata }}'
+          Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
+          $py = Join-Path $env:APPDATA 'Klipper\venv\Scripts\python.exe'
+          Set-Location '${{ matrix.install_dir }}'
+          & $py -c "import sys, locale; print('utf8_mode', sys.flags.utf8_mode, 'locale', locale.getpreferredencoding(False))"
+          & $py -m klipper.cli selfcheck
+          exit $LASTEXITCODE
+      - name: Cut a local file (emoji + cyrillic name, speech)
+        shell: pwsh
+        run: |
+          $env:APPDATA = '${{ matrix.appdata }}'
+          Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
+          $py = Join-Path $env:APPDATA 'Klipper\venv\Scripts\python.exe'
+          $ff = (& $py -c "from klipper import paths; print(paths.FFMPEG)").Trim()
+          $dir = 'C:\Users\Артём Иванов\Видео тест'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $wav = Join-Path $dir 'speech.wav'
+          try {
+            Add-Type -AssemblyName System.Speech
+            $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            $s.SetOutputToWaveFile($wav)
+            $lines = @("Wait, what is going on here?", "No way! Did you see that? That was insane!",
+                       "Okay, okay, let me try this again.", "Why would you do that? That is crazy!",
+                       "Listen, I told you this would happen.", "Oh my god, we actually did it! Let's go!")
+            for ($i = 0; $i -lt 6; $i++) { foreach ($l in $lines) { $s.Speak($l); $s.Speak("Hmm.") } }
+            $s.Dispose()
+          } catch { Write-Host "TTS unavailable: $_"; & $ff -hide_banner -y -f lavfi -i "sine=f=220:d=150" $wav }
+          $out = Join-Path $dir 'Видео 🚨 тест «нарезки».mp4'
+          & $ff -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=1280x720:r=30" -i $wav -shortest `
+            -metadata "title=Видео 🚨🔥 тест" -c:v libx264 -preset ultrafast -c:a aac $out
+          if (-not (Test-Path -LiteralPath $out)) { Write-Host "no test video"; exit 1 }
+          Set-Location '${{ matrix.install_dir }}'
+          & $py -m klipper.cli $out --clips 1
+          $code = $LASTEXITCODE
+          Get-ChildItem -Recurse -Filter *.mp4 (Join-Path $HOME 'Videos\Клиппер') -ErrorAction SilentlyContinue | Format-Table FullName, Length
+          if ($code -ne 0) { exit $code }
+          $n = @(Get-ChildItem -Recurse -Filter *.mp4 (Join-Path $HOME 'Videos\Клиппер') -ErrorAction SilentlyContinue).Count
+          if ($n -lt 1) { Write-Host "NO CLIPS"; exit 1 }
+      - name: Cut a section of a fresh Twitch VOD (as «Только отрезок»)
+        shell: pwsh
+        run: |
+          $env:APPDATA = '${{ matrix.appdata }}'
+          Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
+          $py = Join-Path $env:APPDATA 'Klipper\venv\Scripts\python.exe'
+          Set-Location '${{ matrix.install_dir }}'
+          $vod = (& $py -c "from klipper import selfcheck; print(selfcheck.latest_twitch_vod())").Trim()
+          Write-Host "VOD: $vod"
+          & $py -m klipper.cli $vod --from 0:20:00 --to 0:21:30 --clips 1 --height 720
+          exit $LASTEXITCODE
       - name: Launch app, wait, screenshot, check
         if: always()
         shell: pwsh
         run: |
           $env:APPDATA = '${{ matrix.appdata }}'
+          Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
           $venv = Join-Path $env:APPDATA 'Klipper\venv'
           $pyw = Join-Path $venv 'Scripts\pythonw.exe'
           if (-not (Test-Path $pyw)) { Write-Host "NO VENV - setup failed"; exit 1 }
@@ -66,13 +123,20 @@ jobs:
           $log = Join-Path $env:APPDATA 'Klipper\log.txt'
           if (Test-Path $log) { Get-Content $log -Tail 60 } else { Write-Host "NO log.txt" }
           if ($alive) { Stop-Process -Id $p.Id -Force } else { exit 1 }
-      - name: Collect logs
+      - name: Report (same zip a user would send)
         if: always()
         shell: pwsh
         run: |
+          $env:APPDATA = '${{ matrix.appdata }}'
+          $py = Join-Path $env:APPDATA 'Klipper\venv\Scripts\python.exe'
           $out = "$env:GITHUB_WORKSPACE\logs-${{ matrix.name }}"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item '${{ matrix.appdata }}\Klipper\*.txt' $out -ErrorAction SilentlyContinue
+          Copy-Item '${{ matrix.appdata }}\Klipper\*.txt', '${{ matrix.appdata }}\Klipper\*.json' $out -ErrorAction SilentlyContinue
+          if (Test-Path $py) {
+            Set-Location '${{ matrix.install_dir }}'
+            & $py -m klipper.cli report "CI ${{ matrix.name }}"
+            Get-ChildItem -Recurse -Filter 'Клиппер-отчёт-*.zip' $HOME -ErrorAction SilentlyContinue | Copy-Item -Destination $out
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

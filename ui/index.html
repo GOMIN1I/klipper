@@ -928,12 +928,20 @@
       <span class="title">Сообщить о проблеме</span>
       <button class="icon-btn" id="helpClose" aria-label="Закрыть"><i class="ti ti-x"></i></button>
     </div>
-    <div class="help-step"><b>1</b><div>Собери отчёт: в нём журнал программы и данные о компьютере (процессор, память, версия macOS). Паролей и твоих видео там нет. Файл появится на рабочем столе.
+    <div class="help-step"><b>1</b><div>Проверь систему: программа за полминуты проверит ffmpeg, кодирование видео, распознавание речи, интернет и скачивание с Twitch и YouTube. Часто здесь сразу видно, что не так и как это поправить.
+      <button id="checkRun"><i class="ti ti-stethoscope"></i>Проверить систему</button>
+      <div class="lbl" id="checkNow"></div>
+      <ul class="check-list" id="checkList"></ul>
+    </div></div>
+    <div class="help-step"><b>2</b><div>Собери отчёт: в нём последняя ошибка, результат проверки, журнал программы и данные о компьютере. Паролей, ключей, cookies и твоих видео там нет. Файл появится на рабочем столе.
       <textarea id="helpNote" rows="2" placeholder="Что случилось? Например: нажал «Сделать клипы», дошло до 40% и выдало ошибку"></textarea>
-      <button class="primary" id="helpMake"><i class="ti ti-file-zip"></i>Собрать отчёт</button>
+      <div class="row">
+        <button class="primary" id="helpMake"><i class="ti ti-file-zip"></i>Собрать отчёт</button>
+        <button id="helpText" title="Короткий текст ошибки и проверки — можно просто вставить в сообщение"><i class="ti ti-copy"></i>Скопировать текстом</button>
+      </div>
       <div class="ok" id="helpOk"></div><div class="err" id="helpErr"></div>
     </div></div>
-    <div class="help-step"><b>2</b><div>Отправь этот файл мне<span id="helpWhere"></span>.
+    <div class="help-step"><b>3</b><div>Отправь этот файл мне<span id="helpWhere"></span>.
       <div class="row help-contact hidden" id="helpContact">
         <button id="helpOpen"><i class="ti ti-brand-telegram"></i><span id="helpLabel"></span></button>
         <button class="icon-btn bordered" id="helpCopy" title="Скопировать" aria-label="Скопировать контакт"><i class="ti ti-copy"></i></button>

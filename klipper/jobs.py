@@ -149,10 +149,22 @@ class Runner:
         except Cancelled:
             events.emit("stopped", mode=mode)
         except UserError as e:
-            events.emit("error", mode=mode, message=str(e))
+            # «понятный» текст прячет исходную ошибку (yt-dlp, ffmpeg) — в лог и отчёт пишем её целиком
+            log.warning("job error: %s", e, exc_info=True)
+            _remember(job, str(e), e)
+            events.emit("error", mode=mode, message=str(e), report=True)
         except Exception as e:  # noqa: BLE001
             log.exception("job failed")
-            events.emit("error", mode=mode, message=f"Что-то пошло не так: {e}")
+            _remember(job, f"Что-то пошло не так: {e}", e)
+            events.emit("error", mode=mode, message=f"Что-то пошло не так: {e}", report=True)
+
+
+def _remember(job: dict, message: str, exc: BaseException) -> None:
+    try:
+        from . import report
+        report.remember_error(job, message, exc)
+    except Exception:  # noqa: BLE001
+        log.exception("remember_error")
 
 
 _runner: Runner | None = None
@@ -260,8 +272,25 @@ def _gori_loop():
             log.exception("gori flush")
 
 
+def _startup_check():
+    """Первый запуск новой версии: быстрая проверка без сети. Нашлась поломка — сразу говорим, что не так,
+    а не через час нарезки."""
+    try:
+        from . import paths, selfcheck
+        prev = selfcheck.last()
+        if prev and prev.get("version") == paths.VERSION:
+            return
+        time.sleep(8)       # окно успеет открыться
+        res = selfcheck.run(net=False)
+        if res["status"] == "fail":
+            events.emit("selfcheck_fail", **res)
+    except Exception:  # noqa: BLE001
+        log.exception("startup selfcheck")
+
+
 def start_background():
     runner()
+    threading.Thread(target=_startup_check, daemon=True, name="selfcheck").start()
     threading.Thread(target=_watch_loop, daemon=True, name="watch").start()
     def _music_boot():
         try:

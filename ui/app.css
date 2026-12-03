@@ -210,6 +210,19 @@ body.mode-video .only-twitch, body:not(.mode-video) .only-video { display: none 
 .help-step > div { flex: 1; min-width: 0; }
 .help-step textarea { margin: 10px 0; text-transform: none; min-height: 52px; }
 .help-contact { margin-top: 10px; }
+.help-step > div > button { display: flex; margin-top: 8px; }
+.help-step .row { margin-top: 8px; }
+.help-step .row { gap: 8px; flex-wrap: wrap; }
+.check-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.check-list:empty { display: none; }
+.check-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; }
+.check-list li .ti { flex: 0 0 auto; font-size: 16px; margin-top: 1px; }
+.check-list li.st-ok .ti { color: var(--ok); }
+.check-list li.st-warn .ti { color: #f5a524; }
+.check-list li.st-fail .ti { color: var(--danger); }
+.check-list li b { color: var(--text); font-weight: 600; }
+.check-list li .fix { display: block; color: var(--text); margin-top: 2px; }
+.check-list li .det { word-break: break-word; color: var(--text2); }
 .help-ver { margin-top: 16px; font-size: 12px; text-align: right; }
 .err-report { margin-left: 8px; }
 .ask-text { margin-top: 10px; font-size: 13px; color: var(--text2); line-height: 1.55; }

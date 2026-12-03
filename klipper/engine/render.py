@@ -18,10 +18,13 @@ HW_ENCODERS = ["h264_videotoolbox", "h264_nvenc", "h264_qsv", "h264_amf"]
 
 
 def _try_encoder(name: str) -> bool:
+    """Пробуем кодировщик в боевом режиме: 1080×1920, наши параметры. Раньше проба была 320×240 без параметров,
+    и на Windows NVENC/AMF/Quick Sync «проходил» пробу, а на настоящем клипе падал (старые драйверы, лимиты)."""
     r = subprocess.run([paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                        "color=black:s=320x240:d=0.2", "-c:v", name, "-f", "null", "-"],
-                       capture_output=True, timeout=30)
-    return r.returncode == 0
+                        "testsrc2=s=1080x1920:r=30:d=0.5", "-vf", "format=yuv420p", *_args_for(name, "14M", "18M"),
+                        "-f", "mp4", "-movflags", "frag_keyframe+empty_moov", "-"],
+                       capture_output=True, timeout=60)
+    return r.returncode == 0 and len(r.stdout) > 1000
 
 
 def encoder() -> str:
@@ -40,7 +43,10 @@ def encoder() -> str:
 
 
 def encoder_args(bitrate: str = "4M", maxrate: str | None = None) -> list[str]:
-    e = encoder()
+    return _args_for(encoder(), bitrate, maxrate)
+
+
+def _args_for(e: str, bitrate: str = "4M", maxrate: str | None = None) -> list[str]:
     if e == "libx264":
         return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high"]
     args = ["-c:v", e, "-b:v", bitrate, "-maxrate", maxrate or bitrate, "-profile:v", "high"]

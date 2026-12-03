@@ -310,16 +310,60 @@ async function openHelp() {
   $("helpOpen").querySelector(".ti").className = "ti ti-" + contactIcon(c.url || "");
   $("helpVer").textContent = `Клиппер ${support.version}`;
   $("helpOk").textContent = ""; $("helpErr").textContent = "";
+  if (!$("checkList").children.length) {
+    const last = await api.selfcheck_last();
+    if (last && last.steps) renderCheck(last);
+  }
   $("helpModal").classList.remove("hidden");
 }
+
+// --- самопроверка: ✅/⚠️/❌ по шагам с подсказкой, что делать -----------------------------------
+const CHECK_ICON = { ok: "circle-check", warn: "alert-triangle", fail: "circle-x" };
+function renderCheck(res) {
+  const ul = $("checkList");
+  ul.innerHTML = "";
+  for (const st of res.steps || []) {
+    const li = document.createElement("li");
+    li.className = "st-" + st.status;
+    const i = document.createElement("i");
+    i.className = "ti ti-" + CHECK_ICON[st.status];
+    const d = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = st.name + ": ";
+    const det = document.createElement("span"); det.className = "det"; det.textContent = st.detail;
+    d.append(b, det);
+    if (st.fix && st.status !== "ok") {
+      const f = document.createElement("span"); f.className = "fix"; f.textContent = "→ " + st.fix; d.append(f);
+    }
+    li.append(i, d);
+    ul.appendChild(li);
+  }
+  const bad = (res.steps || []).filter((x) => x.status === "fail").length;
+  const warn = (res.steps || []).filter((x) => x.status === "warn").length;
+  $("checkNow").textContent = res.time ? `Проверено ${res.time}: ` +
+    (bad ? `проблем — ${bad}` : warn ? `всё работает, замечаний — ${warn}` : "всё в порядке") : "";
+}
+$("checkRun").onclick = async () => {
+  $("checkRun").disabled = true; $("checkList").innerHTML = ""; $("checkNow").textContent = "Проверяю…";
+  const r = await api.selfcheck(true);
+  $("checkRun").disabled = false;
+  if (r.error) { $("checkNow").textContent = r.error; return; }
+  renderCheck(r);
+};
+$("helpText").onclick = async () => {
+  const r = await api.report_text();
+  if (r.error) { $("helpErr").textContent = r.error; return; }
+  try { await navigator.clipboard.writeText(r.text); $("helpOk").textContent = "Текст скопирован — вставь его в сообщение"; }
+  catch { await api.copy_text(r.text); $("helpOk").textContent = "Текст скопирован — вставь его в сообщение"; }
+};
 $("helpBtn").onclick = openHelp;
 $("helpBtn2").onclick = openHelp;
 $("helpClose").onclick = () => $("helpModal").classList.add("hidden");
 $("helpMake").onclick = async () => {
-  $("helpMake").disabled = true; $("helpOk").textContent = "Собираю…"; $("helpErr").textContent = "";
+  $("helpMake").disabled = true; $("helpOk").textContent = "Собираю: проверяю систему, это до минуты…"; $("helpErr").textContent = "";
   const r = await api.make_report($("helpNote").value);
   $("helpMake").disabled = false;
-  $("helpOk").textContent = r.error ? "" : `Готово: «${r.name}» на рабочем столе, папка уже открыта`;
+  if (!r.error) { const last = await api.selfcheck_last(); if (last && last.steps) renderCheck(last); }
+  $("helpOk").textContent = r.error ? "" : `Готово: «${r.name}» в папке «${r.where}», папка уже открыта`;
   $("helpErr").textContent = r.error || "";
 };
 $("helpOpen").onclick = () => { if (support.contact.url) api.open_url(support.contact.url); };
@@ -345,7 +389,7 @@ function showError(text, limit = false) {
     b.onclick = openKey;
     $("err").appendChild(b);
   }
-  if (/^Что-то пошло не так/.test(text)) {
+  if (!limit) {    // любая ошибка — сразу путь к отчёту, а не только «Что-то пошло не так»
     const b = document.createElement("button");
     b.className = "small err-report";
     b.innerHTML = '<i class="ti ti-lifebuoy"></i>Сообщить о проблеме';
@@ -2024,6 +2068,13 @@ window.App = {
       if (["done", "stopped", "error"].includes(e.kind)) live[e.mode] = null;
     }
     if (e.kind === "queue") { setQueue(e); return; }
+    if (e.kind === "selfcheck_progress") { $("checkNow").textContent = `Проверяю: ${e.name}…`; return; }
+    if (e.kind === "selfcheck_fail") {
+      const st = (e.steps || []).find((x) => x.status === "fail") || {};
+      showError(`Проверка системы нашла проблему — ${st.name}: ${st.detail}` + (st.fix ? `. ${st.fix}` : ""));
+      renderCheck(e);
+      return;
+    }
     if (e.kind === "folder") {  // the standard clip folder is closed to the program: the clips go elsewhere
       S[e.key] = e.path; renderSettings();
       $("folderNote").textContent = "Система не даёт программе сохранять в папку с видео, поэтому клипы " +

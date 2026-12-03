@@ -2,6 +2,9 @@
   klipper analyze <ссылка|файл>               — моменты и транскрипт, без рендера
   klipper "<ссылка|файл>" --clips 8 --preset gta --gori   — нарезать
   klipper film <файл|папка сериала> --clips 6 — режим «Кино»
+  klipper selfcheck [--no-net] [--json]       — самопроверка (ffmpeg, кодировщик, речь, сеть, скачивание)
+  klipper report [комментарий]                — собрать отчёт об ошибке (zip на рабочий стол)
+  klipper "<ссылка>" --from 4:00:00 --to 4:03:00 — только отрезок (как «Только отрезок» в окне)
 """
 from __future__ import annotations
 
@@ -73,7 +76,8 @@ def cmd_cut(a, mode=None):
     if a.wide:
         over["export_wide"] = True
     from .engine import sources
-    job = {"id": "cli", "source": a.source, "mode": mode, "span": None, "replace": True,
+    span = [_secs(a.start), _secs(a.end)] if (a.start or a.end) else None
+    job = {"id": "cli", "source": a.source, "mode": mode, "span": span, "replace": True,
            "label": sources.label(a.source), "key": sources.source_key(a.source), "kind": sources.classify(a.source),
            "overrides": over, "auto": False}
     ctx = _ctx(job)
@@ -82,20 +86,54 @@ def cmd_cut(a, mode=None):
     try:
         res = pipeline.run(job, ctx)
     except UserError as e:
+        from . import report
+        report.remember_error(job, str(e), e)
         print("\n" + str(e), file=sys.stderr)
         return 1
     except (KeyboardInterrupt, Cancelled):
         print("\nОстановлено", file=sys.stderr)
         return 130
+    except Exception as e:  # noqa: BLE001 — стек в отчёт, и падаем как раньше
+        from . import report
+        report.remember_error(job, f"Что-то пошло не так: {e}", e)
+        raise
     print(f"\nГотово за {time.time() - t0:.0f} с: {len(ctx.clips)} клипов → {res.get('folder')}")
     for c in ctx.clips:
         print("  ", c["file"])
     return 0
 
 
+def _secs(t: str) -> float | None:
+    if not t:
+        return None
+    x = 0.0
+    for part in str(t).split(":"):
+        x = x * 60 + float(part)
+    return x
+
+
+def cmd_selfcheck(argv) -> int:
+    from . import selfcheck
+    ap = argparse.ArgumentParser(prog="klipper selfcheck")
+    ap.add_argument("--no-net", action="store_true", help="без проверки сайтов и скачивания")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    res = selfcheck.run(net=not a.no_net, progress=lambda name, f: print(f"… {name}", file=sys.stderr, flush=True))
+    print(json.dumps(res, ensure_ascii=False, indent=1) if a.json else selfcheck.as_text(res))
+    return 1 if res["status"] == "fail" else 0
+
+
 def main(argv=None):
     paths.setup_logging()
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "selfcheck":
+        return cmd_selfcheck(argv[1:])
+    if argv and argv[0] == "report":
+        from . import report
+        out = report.make(" ".join(argv[1:]))
+        print(report.summary_text())
+        print(f"\nОтчёт: {out}")
+        return 0
     if argv and argv[0] in ("analyze", "film", "cut"):
         sub = argv.pop(0)
     else:
@@ -110,6 +148,8 @@ def main(argv=None):
     ap.add_argument("--height", type=int, default=0, help="макс. высота скачиваемого видео, напр. 720")
     ap.add_argument("--no-speech", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--from", dest="start", default="", help="начало отрезка: 4:00:00 или секунды")
+    ap.add_argument("--to", dest="end", default="", help="конец отрезка")
     a = ap.parse_args(argv)
     if sub == "analyze":
         return cmd_analyze(a) or 0
