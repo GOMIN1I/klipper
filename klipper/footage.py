@@ -69,6 +69,9 @@ def items(kind: str = "gameplay") -> list[dict]:
 def pick(kind: str, seed: int) -> Path | None:
     """Случайный включённый футаж раздела. Пусто в «gameplay» — сначала рисуем встроенные."""
     its = [i for i in items(kind) if i["on"]]
+    own = [i for i in its if not i["builtin"]]
+    if own:             # свои футажи (Subway, Doodle Jump…) главные; нарисованные программой — только если своих нет
+        its = own
     if not its and kind == "gameplay":
         ensure_builtin()
         its = [i for i in items(kind) if i["on"]]

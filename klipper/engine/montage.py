@@ -344,7 +344,9 @@ def _footage_base(meta: dict, a0: float, b0: float, out: Path, s: dict, seed: in
     cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", f"{a0:.3f}", "-t",
            f"{b0 - a0:.3f}", "-i", str(src)]
     if ft:
-        cmd += ["-stream_loop", "-1", "-ss", f"{random.Random(seed).uniform(0, 20):.2f}", "-i", str(ft)]
+        fd = media.duration(str(ft)) or 0.0       # минутные части: старт так, чтобы клип лёг без шва (иначе — с петлёй)
+        start = random.Random(seed).uniform(0, max(0.0, fd - (b0 - a0) - 0.5)) if fd > (b0 - a0) + 1 else random.Random(seed).uniform(0, 20)
+        cmd += ["-stream_loop", "-1", "-ss", f"{start:.2f}", "-i", str(ft)]
         bot = (f"[1:v]scale={W}:{half}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{half},setsar=1,"
                f"fps={FPS},setpts=PTS-STARTPTS[bot]")
     else:
