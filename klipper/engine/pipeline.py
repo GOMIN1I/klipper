@@ -221,6 +221,9 @@ def _satisfying(s: dict, seed: int) -> Path | None:
         vids = sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv", ".m4v"))
         if vids:
             return random.Random(seed).choice(vids)
+    if str(s.get("anim", "")).startswith("fg:"):               # выбрана группа футажей (Subway, Doodle Jump…)
+        from .. import footage
+        return footage.pick_group(s["anim"], seed)
     if s.get("anim", "random") in ("random", "library"):      # встроенная библиотека футажей (вкладка «Футажи»)
         from .. import footage
         return footage.pick("gameplay", seed)

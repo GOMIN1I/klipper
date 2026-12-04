@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import random
+import re
 import shutil
 import subprocess
 import threading
@@ -62,7 +63,7 @@ def items(kind: str = "gameplay") -> list[dict]:
         if p.suffix.lower() in VIDEO_EXT and not p.name.endswith(".part.mp4"):
             info = m.get(p.name, {})
             out.append({"id": p.name, "file": str(p), "name": info.get("name") or p.stem, "builtin": bool(info.get("builtin")),
-                        "on": info.get("on", True), "kind": kind})
+                        "on": info.get("on", True), "kind": kind, "group": info.get("group", "")})
     return out
 
 
@@ -71,10 +72,45 @@ def pick(kind: str, seed: int) -> Path | None:
     its = [i for i in items(kind) if i["on"]]
     own = [i for i in its if not i["builtin"]]
     if own:             # свои футажи (Subway, Doodle Jump…) главные; нарисованные программой — только если своих нет
-        its = own
+        rnd = random.Random(seed)
+        by: dict[str, list[dict]] = {}
+        for i in own:
+            by.setdefault(group_of(i), []).append(i)
+        g = rnd.choice(sorted(by))       # сначала игра, потом часть: Subway не забивает Doodle Jump числом частей
+        return Path(rnd.choice(by[g])["file"])
     if not its and kind == "gameplay":
         ensure_builtin()
         its = [i for i in items(kind) if i["on"]]
+    if not its:
+        return None
+    return Path(random.Random(seed).choice(its)["file"])
+
+
+def group_of(it: dict) -> str:
+    """Название группы футажа: части одной игры (Subway Surfers 01…37) — одна карточка в выборе."""
+    if it.get("builtin"):
+        return "Встроенные"
+    return it.get("group") or re.sub(r"\s+\d+$", "", it["name"]).strip() or it["name"]
+
+
+def group_id(name: str) -> str:
+    return "fg:" + re.sub(r"[^\w]+", "-", name.lower()).strip("-")
+
+
+def groups(kind: str = "gameplay") -> list[dict]:
+    """Группы включённых футажей для выбора в «Видео + анимация»: свои (по играм), потом встроенные."""
+    out: dict[str, dict] = {}
+    for it in items(kind):
+        if not it["on"]:
+            continue
+        g = group_of(it)
+        d = out.setdefault(g, {"id": group_id(g), "name": g, "count": 0, "builtin": bool(it["builtin"]), "first": it["id"]})
+        d["count"] += 1
+    return sorted(out.values(), key=lambda d: (d["builtin"], d["name"]))
+
+
+def pick_group(gid: str, seed: int, kind: str = "gameplay") -> Path | None:
+    its = [i for i in items(kind) if i["on"] and group_id(group_of(i)) == gid]
     if not its:
         return None
     return Path(random.Random(seed).choice(its)["file"])

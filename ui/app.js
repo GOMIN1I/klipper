@@ -2953,7 +2953,7 @@ function renderCam() {
 }
 
 // «Анимация»: where the game would be (stream tab, «Вебка + анимация») or beside the video («Видео + анимация»).
-let SIMS = [], PALETTES = {};
+let SIMS = [], PALETTES = {}, FOOT = [];
 const animOn = () => (S.mode === "video" ? !!S.v_split : S.frame === "cam" && S.game_fill === "anim");
 
 function animCard(a) {
@@ -2971,7 +2971,7 @@ function animCard(a) {
     } else await save({ [K("anim")]: a.id });
     fillerFor = "-"; renderAnimSec(); refreshAnimPreview();
   };
-  if (!icon && SIMS.some((x) => x.id === a.id)) {  // a simulation moves when the mouse is over it
+  if (!icon && (SIMS.some((x) => x.id === a.id) || a.id.startsWith("fg:"))) {  // a simulation or footage moves when the mouse is over it
     const v = b.querySelector("video");
     b.addEventListener("mouseenter", async () => {
       if (!v.getAttribute("src")) {
@@ -2990,13 +2990,16 @@ async function renderAnimSec() {
   $("animSec").classList.toggle("hidden", !on);
   renderQuickAnim();
   if (!on) return;
-  const sims = $("simList"), calm = $("animList");
+  const sims = $("simList"), foot = $("animList");
   if (!sims.children.length) {
     SIMS.forEach((a) => sims.appendChild(animCard(a)));
     sims.appendChild(animCard({ id: "random", name: "Каждый раз другая" }));
-    ANIMS.forEach((a) => calm.appendChild(animCard(a)));
-    calm.appendChild(animCard({ id: "own", name: "Своё видео" }));
   }
+  // our footage (Subway, Doodle Jump…) lives in the «Футажи» tab: rebuild its cards each time, it may have changed
+  FOOT = (await api.anim_groups()) || [];
+  foot.innerHTML = "";
+  FOOT.forEach((g) => foot.appendChild(animCard({ id: g.id, name: g.name })));
+  foot.appendChild(animCard({ id: "own", name: "Своё видео" }));
   const cur = S[K("anim")];
   document.querySelectorAll("#animSec .anim-opt").forEach((b) => b.classList.toggle("on", b.dataset.anim === cur));
   const own = S[K("anim_file")] || "";
@@ -3012,8 +3015,8 @@ async function renderAnimSec() {
   $("logoClear").classList.toggle("hidden", !logo);
   if (logo) { await getThumb(logo); $("logoThumb").src = thumbs[logo] || ""; }
   $("logoThumb").classList.toggle("hidden", !logo || !thumbs[logo]);
-  if (!animThumbs) {
-    animThumbs = {};
+  if (!animThumbs || FOOT.some((g) => !animThumbs[g.id])) {
+    animThumbs = animThumbs || {};
     animThumbs = await api.anim_thumbs();
     renderQuickAnim();
   }
@@ -3022,7 +3025,7 @@ async function renderAnimSec() {
 
 function renderQuickAnim() {  // the chosen animation in the quick panel, one click from its section
   const on = animOn(), cur = S[K("anim")];
-  const item = [...SIMS, ...ANIMS].find((x) => x.id === cur);
+  const item = [...SIMS, ...ANIMS, ...FOOT].find((x) => x.id === cur);
   const name = item ? item.name : cur === "random" ? "Каждый раз другая" : cur === "own" ? "Своё видео" : "";
   for (const id of ["qAnim", "qAnimV"]) {
     const el = $(id);

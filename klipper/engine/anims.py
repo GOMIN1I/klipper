@@ -259,11 +259,14 @@ GENS = {"corner": gen_corner, "balls": gen_balls, "escape": gen_escape, "waves":
 def resolve(anim: str, seed: int = 0) -> str:
     if anim == "random":
         return random.Random(seed).choice([a["id"] for a in assets.SIMS])
-    return anim if anim in GENS or anim == "own" else "corner"
+    return anim if anim in GENS or anim == "own" or anim.startswith("fg:") else "corner"
 
 
 def make(anim: str, s: dict, w: int, h: int, dur: float, seed: int = 0) -> Path | None:
     anim = resolve(anim, seed)
+    if anim.startswith("fg:"):
+        from .. import footage
+        return footage.pick_group(anim, seed)
     if anim == "own":
         f = s.get("anim_file")
         return Path(f) if f and Path(f).exists() else None
@@ -314,6 +317,11 @@ def thumbs() -> dict:
                 cv2.imwrite(str(p), f)
         if p.exists():
             out[a["id"]] = "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
+    from .. import footage
+    for g in footage.groups():
+        th = footage.thumb(g["first"])
+        if th:
+            out[g["id"]] = "data:image/jpeg;base64," + base64.b64encode(th.read_bytes()).decode()
     return out
 
 

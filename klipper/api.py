@@ -381,6 +381,11 @@ class Api:
         return anims.thumbs()
 
     @safe
+    def anim_groups(self):
+        from . import footage
+        return footage.groups()
+
+    @safe
     def anim_url(self, anim, mode="twitch", small=False):
         from .engine import anims
         s = st.tab_view(store().settings(), mode)
