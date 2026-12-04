@@ -301,13 +301,18 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
     mode = s.get("top_mode", "auto")
     if mode == "off":
         return None
-    if mode == "fixed":
-        return {"text": (s.get("top_text") or "").strip(), "accent_words": 0}
     from . import titles
+    if mode == "fixed" and (s.get("top_text") or "").strip():
+        return {"text": (s.get("top_text") or "").strip(), "accent_words": 0}
     up = meta.get("uploader") or sources.channel_name(job.get("source", "")) or ""
     t = titles.hook(words=words, chapter=m.get("chapter", ""), chapter_len=float(m.get("chapter_len") or 0),
                     source_title=meta.get("title", ""), uploader=up, category=category, phrase=pm.get("top_text", ""),
                     avoid=used)
+    if not t:       # название на экране есть в КАЖДОМ клипе: тема не нашлась — берём заголовок клипа
+        t = titles.fallback_hook(title=pm.get("title", ""), phrase=pm.get("top_text", ""), words=words,
+                                 source_title=meta.get("title", ""))
+        if t in (used or set()):
+            t = titles.fallback_hook(phrase=pm.get("top_text", ""), words=words, source_title=meta.get("title", "")) or t
     if used is not None and t:
         used.add(t)
     st = titles.streamer(meta.get("title", ""), up)

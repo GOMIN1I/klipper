@@ -341,3 +341,33 @@ def hook(*, words: list[list], chapter: str = "", source_title: str = "", upload
     if ph and 3 <= len(ph.split()) <= 6 and mats <= 1 and ph[-1:] in "?!":
         return censor(_hook_case(ph))[:48]
     return ""
+
+
+EMOJI_RE = re.compile("[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F\u200d]+")
+
+
+def fallback_hook(*, title: str = "", phrase: str = "", words: list[list] | None = None, source_title: str = "") -> str:
+    """Надпись на экране есть в каждом клипе. Если тема не нашлась — берём заголовок самого клипа (без эмодзи и
+    хэштегов), затем первую законченную мысль из речи, затем название источника."""
+    from .scoring import is_mat
+
+    def tidy(t: str, limit: int = 48) -> str:
+        t = EMOJI_RE.sub("", t or "")
+        t = re.sub(r"#\S+|https?://\S+", " ", t)
+        t = re.sub(r"\s+", " ", t).strip(" .,;:-–—|")
+        ws = [(w[0] + "#%" if len(w) > 2 and is_mat(re.sub(r"[^\wё]", "", w.lower())) else w) for w in t.split()]
+        t = " ".join(ws)
+        if len(t) > limit:
+            cut = t[:limit].rsplit(" ", 1)[0]
+            t = cut.rstrip(" .,;:-–—")
+        return _hook_case(t) if t else ""
+
+    for cand in (title, phrase):
+        t = tidy(cand)
+        if len(t.split()) >= 2:
+            return t
+    if words:
+        t = tidy(" ".join(str(w[2]) for w in words[:12]))
+        if len(t.split()) >= 2:
+            return t
+    return tidy(clean_title(source_title) if source_title else "")

@@ -448,6 +448,13 @@ def _react_base(meta: dict, a0: float, b0: float, out: Path, s: dict, cam: dict,
 _CAM_CACHE: dict[str, dict | None] = {}
 
 
+def _cam_in_corner(cam: dict) -> bool:
+    """Настоящая вебка стримера стоит в углу кадра. Лицо посередине — это сам ролик (подкаст, интервью, фильм):
+    иначе клип дублировал лица — крупный кроп сверху и тот же кадр снизу."""
+    cx, cy = cam["x"] + cam["w"] / 2, cam["y"] + cam["h"] / 2
+    return (cx < 0.32 or cx > 0.68) and (cy < 0.38 or cy > 0.62)
+
+
 def find_webcam(src: Path, a: float, b: float) -> dict | None:
     """Рамка вебки стримера {x,y,w,h} (доли кадра) или None, если это не стрим с вебкой.
     Вебка стоит на одном месте весь стрим, поэтому ищем её по кадрам из разных мест видео (граница оверлея
@@ -464,6 +471,9 @@ def find_webcam(src: Path, a: float, b: float) -> dict | None:
         if cam is None:        # редкий случай: вебка только в этом отрезке
             local = [f for f in (media.frame_at(src, a + (b - a) * k / 6, 640) for k in range(1, 6)) if f is not None]
             cam = facecam.find_cam(local)
+        if cam and not _cam_in_corner(cam):
+            log.info("webcam rejected (not in corner): %s", cam)   # человек на общем плане подкаста — не вебка
+            cam = None
         _CAM_CACHE[key] = cam
         return cam
     except Exception:  # noqa: BLE001
@@ -784,7 +794,7 @@ def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, 
     # полосе под шапкой приложения; внизу уходит размытая полоса, которую всё равно закрывают подпись и кнопки
     if hook is not None and p.get("hook", True):        # даже пустой: надпись можно дописать в монтажке
         edit["hook"] = {"text": hook.get("text", ""), "accent_words": int(hook.get("accent_words", 0)),
-                        "shift": HOOK_SHIFT if hook.get("stack") else 0, "manual": False}
+                        "shift": HOOK_SHIFT, "manual": False}
     if keep and (keep.get("hook") or {}).get("manual"):
         edit["hook"] = keep["hook"]
     if keep:      # ручные субтитры/эффекты/музыка/настройки остаются
@@ -845,7 +855,7 @@ def sub_y_for(p: dict, meta: dict, m: dict, s: dict, mode: str) -> int:
 
 
 # --- рендер ----------------------------------------------------------------------------------------
-HOOK_SHIFT = 320           # на сколько опускается кадр «вебка+игра», чтобы сверху встала надпись
+HOOK_SHIFT = 360           # на сколько опускается кадр, чтобы сверху встало название (под шапкой TikTok)
 def _expr_windows(items: list[dict], speed: float) -> str:
     return "+".join(f"between(t,{i['t0'] / speed:.3f},{i['t1'] / speed:.3f})" for i in items) or "0"
 
