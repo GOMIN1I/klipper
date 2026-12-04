@@ -308,10 +308,19 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
     if mode == "fixed" and (s.get("top_text") or "").strip():
         return {"text": (s.get("top_text") or "").strip(), "accent_words": 0}
     up = meta.get("uploader") or sources.channel_name(job.get("source", "")) or ""
-    t = titles.hook(words=words, chapter=m.get("chapter", ""), chapter_len=float(m.get("chapter_len") or 0),
-                    source_title=meta.get("title", ""), uploader=up, category=category, phrase=pm.get("top_text", ""),
-                    avoid=used)
-    if not t:       # название на экране есть в КАЖДОМ клипе: тема не нашлась — берём заголовок клипа
+    from . import headline
+    speech = " ".join(str(w[2]) for w in words)
+    t = ""
+    sc = (pm.get("screen_title") or "").strip()                 # название от Claude (если у пользователя есть ключ)
+    if sc and headline.title_ok(sc, speech)[0] and sc not in (used or set()):
+        t = sc
+    if not t:
+        t = titles.hook(words=words, chapter=m.get("chapter", ""), chapter_len=float(m.get("chapter_len") or 0),
+                        source_title=meta.get("title", ""), uploader=up, category=category, phrase=pm.get("top_text", ""),
+                        avoid=used)
+    if not t:       # тема не нашлась — самая цепляющая законченная мысль клипа
+        t = headline.make(words=words, source_title=meta.get("title", ""), uploader=up, avoid=used)
+    if not t:       # название на экране есть в КАЖДОМ клипе: запасное (заголовок клипа / источника)
         t = titles.fallback_hook(title=pm.get("title", ""), phrase=pm.get("top_text", ""), words=words,
                                  source_title=meta.get("title", ""))
         if t in (used or set()):
@@ -356,7 +365,7 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         link, site = sources.moment_link(meta, m["start"] + meta.get("offset", 0))
         from . import montage
         category = montage.category_of(mode, job, extra_meta, f"{meta.get('title', '')} {meta.get('uploader') or ''}".strip())
-        mpreset = (job.get("montage_preset") or montage.preset_for(category)) if montage.enabled(s) and not job.get("no_montage") else ""
+        mpreset = (job.get("montage_preset") or montage.preset_for(category, s)) if montage.enabled(s) and not job.get("no_montage") else ""
         pm = metamod.make(m, words, meta["title"], site or meta.get("site", ""), link or meta.get("webpage_url", ""), s,
                           category=category, preset=mpreset, uploader=meta.get("uploader") or sources.channel_name(job.get("source", "")) or "",
                           url=meta.get("webpage_url") or job.get("source", ""), seed=i + int(m["start"]))
@@ -427,6 +436,7 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         if rated:
             c.update({k: m[k] for k in ("rating", "grade", "verdict", "part") if k in m})
             c["why"] = m.get("why", "")
+        _quality_gate(c, s)
         store().add_hash(job["key"], str(out), h)
         known.append(h)
         store().add_used(job["key"], m["start"], m["end"])
@@ -449,6 +459,29 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         from .. import events
         events.emit("rated", mode=ctx.mode, clips=[clip_for_ui(c) for c in clips])
     return clips
+
+
+def _quality_gate(c: dict, s: dict) -> None:
+    """Чек-лист по готовому клипу (engine/qa.py, klipper/playbook.json): настоящие кадры против настроек пользователя.
+    Название не прошло — один раз исправляем (запасное название + перерисовка); остальное пишем в лог и в клип."""
+    from . import headline, montage, qa, titles
+    try:
+        res = qa.check_clip(c, s)
+        if "title" in res["failed"] and c.get("edit") and (c["edit"].get("hook") is not None):
+            words = c.get("words") or []
+            t = titles.fallback_hook(source_title=c.get("src_title", ""))
+            if t and headline.title_ok(t)[0]:
+                c["edit"]["hook"]["text"] = t
+                montage.rerender(c, c["edit"])
+                res = qa.check_clip(c, s)
+                log.info("quality gate: название исправлено → %s", t)
+        c["qa"] = {"ok": res["ok"], "failed": res["failed"], "checks": res["checks"]}
+        if res["ok"]:
+            log.info("quality gate: %s — всё по чек-листу", Path(c["file"]).name)
+        else:
+            log.warning("quality gate: %s не прошёл:\n%s", Path(c["file"]).name, qa.summary(res))
+    except Exception:  # noqa: BLE001
+        log.exception("quality gate")
 
 
 def _source_for(meta: dict, mode: str, job: dict, extra_meta: dict | None = None) -> str | None:

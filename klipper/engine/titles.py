@@ -336,38 +336,27 @@ def hook(*, words: list[list], chapter: str = "", source_title: str = "", upload
         return best
     if ch_ok and _hook_case(ch) not in avoid:
         return censor(_hook_case(ch))[:48]
-    ph = re.sub(r"\s+", " ", phrase or "").strip(" …")
-    mats = sum(1 for w in ph.split() if is_mat(re.sub(r"[^\wё]", "", w.lower())))
-    if ph and 3 <= len(ph.split()) <= 6 and mats <= 1 and ph[-1:] in "?!":
-        return censor(_hook_case(ph))[:48]
-    return ""
+    return ""        # обрывок речи не название: дальше работает headline.make (законченная мысль по смыслу)
 
 
 EMOJI_RE = re.compile("[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F\u200d]+")
 
 
 def fallback_hook(*, title: str = "", phrase: str = "", words: list[list] | None = None, source_title: str = "") -> str:
-    """Надпись на экране есть в каждом клипе. Если тема не нашлась — берём заголовок самого клипа (без эмодзи и
-    хэштегов), затем первую законченную мысль из речи, затем название источника."""
-    from .scoring import is_mat
+    """Запасное название (оно должно быть в КАЖДОМ клипе): заголовок клипа без «| канал», эмодзи и хэштегов →
+    название источника, обрезанное по слову. Всё проходит те же проверки, что и основное (headline.title_ok)."""
+    from . import headline
 
     def tidy(t: str, limit: int = 48) -> str:
-        t = EMOJI_RE.sub("", t or "")
-        t = re.sub(r"#\S+|https?://\S+", " ", t)
-        t = re.sub(r"\s+", " ", t).strip(" .,;:-–—|")
-        ws = [(w[0] + "#%" if len(w) > 2 and is_mat(re.sub(r"[^\wё]", "", w.lower())) else w) for w in t.split()]
-        t = " ".join(ws)
+        t = (t or "").split("|")[0]                      # «Вопрос? 🤣 | Канал» → «Вопрос?»
+        t = headline.censor(headline.tidy(t))
         if len(t) > limit:
-            cut = t[:limit].rsplit(" ", 1)[0]
-            t = cut.rstrip(" .,;:-–—")
+            t = t[:limit].rsplit(" ", 1)[0].rstrip(" .,;:-–—")
         return _hook_case(t) if t else ""
 
-    for cand in (title, phrase):
-        t = tidy(cand)
-        if len(t.split()) >= 2:
-            return t
-    if words:
-        t = tidy(" ".join(str(w[2]) for w in words[:12]))
-        if len(t.split()) >= 2:
-            return t
-    return tidy(clean_title(source_title) if source_title else "")
+    # обрывки речи (title/phrase) сюда не берём: если headline.make не нашёл законченной мысли, речь в клипе — шум
+    src = tidy(clean_title(source_title) if source_title else "", 40)
+    name = headline.guest_name(source_title)
+    if name and (not src or not headline.title_ok(src)[0]):
+        return f"{name}: главное из разговора"[:48]
+    return src or "Главное из этого момента"        # название есть всегда

@@ -10,8 +10,8 @@ def test_cam_must_be_in_corner():
 
 
 def test_title_never_empty():
-    t = titles.fallback_hook(title="Тебе известно состояние отчаяния? 💀", words=[])
-    assert t == "Тебе известно состояние отчаяния?"
+    t = titles.fallback_hook(title="Тебе известно состояние отчаяния? 💀", words=[], source_title="Большое интервью")
+    assert t and "💀" not in t                                  # запасное название строится по источнику, не по обрывку речи
     assert titles.fallback_hook(title="", phrase="", words=[[0, 1, "привет"], [1, 2, "как"], [2, 3, "дела"]])
     assert titles.fallback_hook(source_title="ОТАР КУШАНАШВИЛИ / Самый пошлый выпуск")
 

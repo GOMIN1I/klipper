@@ -119,6 +119,15 @@ function clearClips() {
 const GRADE_TAG = { top: "laugh", ok: "shout", skip: "skip" };
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
+// Результат самопроверки клипа по чек-листу (engine/qa.py): зелёная галочка или список замечаний.
+function qaBadge(c) {
+  const q = c.qa;
+  if (!q) return "";
+  if (q.ok) return ` · <span class="qa ok" title="Клип прошёл чек-лист: название, футаж, кадр, звук, субтитры">✓ проверен</span>`;
+  const bad = (q.checks || []).filter((x) => !x.ok).map((x) => `${x.name}: ${x.detail}`).join("\n");
+  return ` · <span class="qa bad" title="${esc(bad)}">⚠ ${q.failed.length}</span>`;
+}
+
 function clipCard(c) {
   const reason = (c.why || "момент").split(",")[0].trim();
   const rated = c.rating != null;  // «Всё видео по частям»: how worth posting the part is
@@ -144,7 +153,7 @@ function clipCard(c) {
         <button class="icon-btn del" title="Удалить клип" aria-label="Удалить клип"><i class="ti ti-trash"></i></button>
       </span>
     </div>
-    <span class="clip-time">${rated && c.part ? `Часть ${c.part} · ` : ""}${hms(c.start ?? c.t)} · ${c.length} с</span>
+    <span class="clip-time">${rated && c.part ? `Часть ${c.part} · ` : ""}${hms(c.start ?? c.t)} · ${c.length} с${qaBadge(c)}</span>
     ${rated ? `<span class="clip-why" title="${esc(tip)}">${esc(c.why)}</span>` : ""}`;
   el.querySelector(".thumb").onclick = () => api.open_path(c.file);
   el.querySelector(".folder").onclick = () => api.reveal(c.file);

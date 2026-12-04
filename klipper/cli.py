@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import json
 import sys
 import time
@@ -67,6 +68,10 @@ def cmd_cut(a, mode=None):
         over.update(look)
     if a.clips:
         over["clips" if mode == "twitch" else "v_clips"] = a.clips
+    if a.montage:                    # auto — сам подбирает, off — без монтажа, иначе id пресета (podcast, streamer…)
+        over["montage_force"] = "" if a.montage == "auto" else a.montage
+    if a.footage:                    # «видео + футаж внизу»: fg:subway-surfers, fg:doodle-jump, random…
+        over.update({"v_split": True, "v_anim": a.footage})
     if a.height:
         over["max_height"] = a.height
     if a.gori:
@@ -123,9 +128,54 @@ def cmd_selfcheck(argv) -> int:
     return 1 if res["status"] == "fail" else 0
 
 
+def cmd_check(argv) -> int:
+    """Самопроверка готовых клипов по чек-листу: python -m klipper.cli check <папка | --last>"""
+    from .engine import qa
+    from .store import get as store
+    ap = argparse.ArgumentParser(prog="klipper check")
+    ap.add_argument("folder", nargs="?", default="")
+    ap.add_argument("--last", action="store_true", help="последняя нарезка")
+    a = ap.parse_args(argv)
+    folder = a.folder
+    if a.last or not folder:
+        cuts = store().cuts()
+        if not cuts:
+            print("нарезок ещё нет")
+            return 1
+        folder = cuts[0]["folder"]
+    s = store().settings()
+    bad = 0
+    print(f"Проверка: {folder}")
+    for name, res in qa.check_files(Path(folder), s):
+        print(("✓ " if res["ok"] else "✗ ") + name)
+        if not res["ok"]:
+            bad += 1
+            print(qa.summary(res))
+    print(f"\n{'Всё по чек-листу' if not bad else f'Не прошли проверку: {bad}'}")
+    return 1 if bad else 0
+
+
+def cmd_playbook(argv) -> int:
+    from .engine import qa
+    pb = qa.playbook()
+    print(pb.get("about", ""), "\n")
+    for c in pb["checklist"]:
+        print(f"[{c['id']}] {c['name']}\n    правило: {c['rule']}\n    если не так: {c['fix']}")
+    ex = pb.get("title_examples", {})
+    print("\nХорошие названия:\n  " + "\n  ".join(ex.get("good", [])))
+    print("\nПлохие названия:\n  " + "\n  ".join(f"{b['text']}  ({b['why']})" for b in ex.get("bad", [])))
+    print("\nРецепт:", ex.get("recipe", ""))
+    print("\nКоманды:\n  " + "\n  ".join(f"{k}: {v}" for k, v in pb.get("commands", {}).items()))
+    return 0
+
+
 def main(argv=None):
     paths.setup_logging()
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "check":
+        return cmd_check(argv[1:])
+    if argv and argv[0] == "playbook":
+        return cmd_playbook(argv[1:])
     if argv and argv[0] == "selfcheck":
         return cmd_selfcheck(argv[1:])
     if argv and argv[0] == "report":
@@ -142,6 +192,8 @@ def main(argv=None):
     ap.add_argument("source", help="ссылка или путь к файлу/папке")
     ap.add_argument("--clips", type=int, default=0)
     ap.add_argument("--preset", default="")
+    ap.add_argument("--montage", default="", help="пресет монтажа: auto | off | podcast | streamer …")
+    ap.add_argument("--footage", default="", help="футаж внизу: fg:subway-surfers | fg:doodle-jump | random")
     ap.add_argument("--gori", action="store_true", help="отправить клипы в GORI Studio")
     ap.add_argument("--square", action="store_true", help="дополнительно 1:1")
     ap.add_argument("--wide", action="store_true", help="дополнительно 16:9")

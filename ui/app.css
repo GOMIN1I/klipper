@@ -667,3 +667,7 @@ body.mode-video .phone .ph-sim:not(.hidden) ~ .ph-video { background: #3a3a44; }
 .ed-cam { margin-top: 4px; }
 .ed-cam-row { gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .ed-cam .sl { grid-template-columns: 104px minmax(0,1fr) 74px; gap: 8px; font-size: 13px; }
+
+.qa { font-weight: 600; cursor: help; }
+.qa.ok { color: #2e9e5b; }
+.qa.bad { color: #e0a020; }

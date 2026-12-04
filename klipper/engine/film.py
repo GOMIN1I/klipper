@@ -198,7 +198,7 @@ def _dialog_preset(job: dict, s: dict, extra: dict, meta: dict) -> bool:
     if not montage.enabled(s) or job.get("no_montage"):
         return False
     cat = montage.category_of("film", job, extra, meta.get("title", ""))
-    pid = job.get("montage_preset") or montage.preset_for(cat)
+    pid = job.get("montage_preset") or montage.preset_for(cat, s)
     return (montage._resolved(pid, cat).get("cuts") or {}).get("mode") == "dialog"
 
 

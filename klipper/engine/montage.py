@@ -92,13 +92,31 @@ def save_user_preset(preset: dict) -> dict:
 LEGACY = {"film_edit": "epic"}       # «Кино-эдит» слит с «Фильмы и сериалы» (2.6)
 
 
-def _resolved(preset_id: str, category: str) -> dict:
+def _resolved(preset_id: str, category: str, choice: dict | None = None) -> dict:
+    """Пресет с учётом категории и ЯВНОГО выбора пользователя (choice — см. user_choice): выбор сильнее пресета."""
     preset_id = LEGACY.get(preset_id, preset_id)
     p = presets().get(preset_id) or presets()["music_cut"]
     over = (p.get("by_category") or {}).get(category) or {}
     out = json.loads(json.dumps(p))
     for k, v in over.items():
         out[k] = {**out.get(k, {}), **v} if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    for k, v in (choice or {}).items():
+        out[k] = v
+    return out
+
+
+PLAIN_FRAMES = ("stack", "fill", "fit")
+
+
+def user_choice(s: dict, mode: str, preset: dict) -> dict:
+    """Что пользователь выбрал руками в настройках — это закон для монтажа, а не подсказка.
+    Видео + футаж внизу (v_split) → кадр «видео сверху, футаж снизу», какой бы пресет ни подобрался сам.
+    Пресеты с собственным кадром (кино, реакция, уже «футаж») не трогаем."""
+    out: dict = {}
+    if mode in ("video", "film") and s.get("v_split") and preset.get("frame", "fit") in PLAIN_FRAMES:
+        out["frame"] = "footage"
+        out["footage"] = preset.get("footage") or "gameplay"
+        out["user_footage"] = True
     return out
 
 
@@ -124,11 +142,12 @@ def record(category: str, event: str, preset_id: str | None = None, fx_type: str
     _save_prefs(p)
 
 
-def preset_for(category: str) -> str:
-    forced = store().settings().get("montage_force") or ""
+def preset_for(category: str, s: dict | None = None) -> str:
+    """s — настройки именно этого задания (с учётом переопределений); без них — общие настройки приложения."""
+    forced = (s if s is not None else store().settings()).get("montage_force") or ""
     ps = presets()
-    if forced and forced in ps and category in (ps[forced].get("categories") or [category]):
-        return forced           # выбранный пресет — только для тех видео, под которые он сделан (Epic — не для стримов)
+    if forced and forced in ps and (category != "stream" or category in (ps[forced].get("categories") or [category])):
+        return forced           # выбранный пользователем пресет применяется всегда (только Epic не ставим на стримы)
     stats = (_prefs().get(category) or {}).get("presets", {})
     default = DEFAULT_FOR.get(category, "music_cut")
     best, best_sc = default, -1e9
@@ -209,7 +228,7 @@ def make_base(meta: dict, m: dict, s: dict, mode: str, seed: int, ctx=None, frac
     b0 = min(dur, m["end"] + PAD)
     fill = frame in ("fill", "stack", "react") and mode != "twitch"   # нет вебки → кроп 9:16 вокруг героя
     stack = frame == "stack" and s.get("stack_cam", True)         # стример: вебка сверху, игра под ней
-    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema3' if frame == 'cinema' else ('react2' if frame == 'react' else ''))}|enh{int(bool(s.get('enhance', True)))}".encode()).hexdigest()[:16]
+    key = hashlib.md5(f"{meta['path']}|{a0:.2f}|{b0:.2f}|{mode}|{seed}|{s.get('frame')}|{s.get('v_split')}|{fill}|{int(bool(stack))}|{(frame + footage_kind) if frame == 'footage' else ('cinema3' if frame == 'cinema' else ('react2' if frame == 'react' else ''))}|enh{int(bool(s.get('enhance', True)))}|an{s.get('anim') if s.get('v_split') else ''}{s.get('anim_file') if s.get('v_split') else ''}".encode()).hexdigest()[:16]
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     out = BASE_DIR / f"base_{key}.mp4"
     if not out.exists() and frame == "cinema":
@@ -330,7 +349,11 @@ def _footage_base(meta: dict, a0: float, b0: float, out: Path, s: dict, seed: in
     """Подкаст/интервью: видео сверху (кроп вокруг лиц), снизу залипательный футаж из библиотеки.
     Для вставки-реакции (kind="react") наоборот: вебка стримера сверху, фильм снизу."""
     from .. import footage
-    ft = footage.pick(kind, seed)
+    ft = None
+    if s.get("v_split") and kind != "react":       # пользователь выбрал футаж/анимацию — берём именно её
+        from . import anims, pipeline
+        ft = pipeline._satisfying(s, seed) or anims.make(s.get("anim", "random"), s, W, H // 2, b0 - a0, seed)
+    ft = ft or footage.pick(kind, seed)
     src = Path(meta["path"])
     half = H // 2
     cx = _subject_x(src, a0, b0)
@@ -636,10 +659,10 @@ def _music_beats(track: dict | None, start: float, length: float) -> tuple[list[
 def build_edit(*, base: str, offset: float, clip_start: float, clip_end: float, words: list[list], category: str,
                preset_id: str, seed: int, track_id: str | None = None, audio_beats: list[float] | None = None,
                keep: dict | None = None, sfx_events: list[dict] | None = None, hook: dict | None = None,
-               payoff_end: float | None = None, motion: dict | None = None) -> dict:
+               payoff_end: float | None = None, motion: dict | None = None, choice: dict | None = None) -> dict:
     """Монтаж по пресету. words — абсолютное время источника. keep — прежний EDIT: ручные блоки сохраняются.
     payoff_end — (эдит по диалогу) конец последней реплики: дальше кульминация, туда ставится дроп трека."""
-    p = _resolved(preset_id, category)
+    p = _resolved(preset_id, category, choice)
     r = random.Random(seed)
     look_id, style_id = r.choice(p.get("pairs") or [["natural", "clean_caps"]])
     if keep and keep.get("look", {}).get("manual"):
@@ -1097,10 +1120,14 @@ def make(meta: dict, tr, m: dict, s: dict, mode: str, out: Path, seed: int, ctx,
          preset_id: str | None = None, sig=None, words=None, hook: dict | None = None) -> dict:
     """Клип через монтаж. -> info для produce(): edit, montage-метаданные, words."""
     from . import dopamine, transcribe, uniq as uqm
-    preset_id = preset_id or preset_for(category)
+    preset_id = preset_id or preset_for(category, s)
     f0, f1 = frac
     mid = f0 + (f1 - f0) * 0.55
     rp = _resolved(preset_id, category)
+    choice = user_choice(s, mode, rp)
+    if choice:
+        rp = _resolved(preset_id, category, choice)
+        log.info("выбор пользователя сильнее пресета %s: %s", preset_id, choice)
     base, offset = make_base(meta, m, s, mode, seed, ctx, (f0, mid), rp.get("frame", "fit"), rp.get("footage", "gameplay"))
     words = words if words is not None else (transcribe.words_in(tr, m["start"] - PAD, m["end"] + PAD) if tr else [])
     ab = []
@@ -1122,8 +1149,11 @@ def make(meta: dict, tr, m: dict, s: dict, mode: str, out: Path, seed: int, ctx,
             log.debug("visual", exc_info=True)
     edit = build_edit(base=str(base), offset=offset, clip_start=m["start"], clip_end=m["end"], words=words,
                       category=category, preset_id=preset_id, seed=seed, audio_beats=ab, sfx_events=evs,
-                      hook=_hook_ctx(hook, rp, meta, m, s), payoff_end=m.get("payoff_end"), motion=motion)
-    edit["sub_cy"] = sub_y_for(_resolved(preset_id, category), meta, m, s, mode)
+                      hook=_hook_ctx(hook, rp, meta, m, s), payoff_end=m.get("payoff_end"), motion=motion, choice=choice)
+    edit["sub_cy"] = sub_y_for(rp, meta, m, s, mode)
+    edit["plan"] = {"frame": rp.get("frame", "fit"), "footage": bool(rp.get("frame") == "footage"),
+                    "user_footage": bool(choice.get("user_footage")), "anim": s.get("anim", ""),
+                    "preset": preset_id}
     up = uqm.params(uqm.levels_of(s), seed)
     render_edit(edit, out, s, ctx, (mid, f1), "Монтирую клип", up)
     record(category, "auto", preset_id)
