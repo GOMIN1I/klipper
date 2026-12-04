@@ -70,6 +70,8 @@ def cmd_cut(a, mode=None):
         over["clips" if mode == "twitch" else "v_clips"] = a.clips
     if a.montage:                    # auto — сам подбирает, off — без монтажа, иначе id пресета (podcast, streamer…)
         over["montage_force"] = "" if a.montage == "auto" else a.montage
+    if a.speaker:                    # кто говорит (для названия «Отар про …»), если не видно из названия видео
+        over["v_speaker_name"] = a.speaker
     if a.footage:                    # «видео + футаж внизу»: fg:subway-surfers, fg:doodle-jump, random…
         over.update({"v_split": True, "v_anim": a.footage})
     if a.height:
@@ -161,6 +163,9 @@ def cmd_playbook(argv) -> int:
     print(pb.get("about", ""), "\n")
     for c in pb["checklist"]:
         print(f"[{c['id']}] {c['name']}\n    правило: {c['rule']}\n    если не так: {c['fix']}")
+    print("\nФормат названия по типу видео:")
+    for k, f in pb.get("title_formats", {}).items():
+        print(f"  [{k}] {f['when']}: {f['format']}" + (f"  — напр.: {'; '.join(f.get('examples', [])[:2])}" if f.get("examples") else ""))
     ex = pb.get("title_examples", {})
     print("\nХорошие названия:\n  " + "\n  ".join(ex.get("good", [])))
     print("\nПлохие названия:\n  " + "\n  ".join(f"{b['text']}  ({b['why']})" for b in ex.get("bad", [])))
@@ -193,6 +198,7 @@ def main(argv=None):
     ap.add_argument("--clips", type=int, default=0)
     ap.add_argument("--preset", default="")
     ap.add_argument("--montage", default="", help="пресет монтажа: auto | off | podcast | streamer …")
+    ap.add_argument("--speaker", default="", help="кто говорит в видео: «Отар Кушанашвили»")
     ap.add_argument("--footage", default="", help="футаж внизу: fg:subway-surfers | fg:doodle-jump | random")
     ap.add_argument("--gori", action="store_true", help="отправить клипы в GORI Studio")
     ap.add_argument("--square", action="store_true", help="дополнительно 1:1")

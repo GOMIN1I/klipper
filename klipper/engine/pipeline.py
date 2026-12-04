@@ -308,18 +308,25 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
     if mode == "fixed" and (s.get("top_text") or "").strip():
         return {"text": (s.get("top_text") or "").strip(), "accent_words": 0}
     up = meta.get("uploader") or sources.channel_name(job.get("source", "")) or ""
-    from . import headline
+    from . import headline, naming
     speech = " ".join(str(w[2]) for w in words)
     t = ""
+    post: dict = {}
     sc = (pm.get("screen_title") or "").strip()                 # название от Claude (если у пользователя есть ключ)
     if sc and headline.title_ok(sc, speech)[0] and sc not in (used or set()):
         t = sc
-    if not t:
+    talk = _is_talk(meta, words, category, job)
+    sp = naming.speaker_of(meta, s) if talk else None
+    if not t and talk:        # подкаст/интервью/разговор: «Отар про Канье Уэста и Моргенштерна»
+        post = naming.talk_title(words=words, meta=meta, settings=s, avoid=used) or {}
+        t = post.get("text", "")
+    if not t and not talk:
         t = titles.hook(words=words, chapter=m.get("chapter", ""), chapter_len=float(m.get("chapter_len") or 0),
                         source_title=meta.get("title", ""), uploader=up, category=category, phrase=pm.get("top_text", ""),
                         avoid=used)
-    if not t:       # тема не нашлась — самая цепляющая законченная мысль клипа
-        t = headline.make(words=words, source_title=meta.get("title", ""), uploader=up, avoid=used)
+    if not t:       # тема не нашлась — самая цепляющая законченная мысль клипа (с именем говорящего впереди)
+        t = headline.make(words=words, source_title=meta.get("title", ""), uploader=up, avoid=used,
+                          speaker=(sp.short if sp else ""))
     if not t:       # название на экране есть в КАЖДОМ клипе: запасное (заголовок клипа / источника)
         t = titles.fallback_hook(title=pm.get("title", ""), phrase=pm.get("top_text", ""), words=words,
                                  source_title=meta.get("title", ""))
@@ -328,8 +335,17 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
     if used is not None and t:
         used.add(t)
     st = titles.streamer(meta.get("title", ""), up)
-    acc = len(st[0].split()) if st and t.startswith(st[0]) else 0
-    return {"text": t, "accent_words": acc}
+    acc = post.get("accent_words") if post else (len(st[0].split()) if st and t.startswith(st[0]) else 0)
+    return {"text": t, "accent_words": acc or 0, "post_title": post.get("post_title", ""), "tags": post.get("tags", [])}
+
+
+def _is_talk(meta: dict, words, category: str, job: dict) -> bool:
+    """Разговорное видео (подкаст, интервью, ток-шоу): название «кто про что». Стримы и игры — свои шаблоны."""
+    from . import titles
+    if job.get("mode") == "twitch" or category in ("stream", "react", "film", "series", "game"):
+        return False
+    speech = " ".join(str(w[2]) for w in words)
+    return titles.game(meta.get("title", ""), speech) is None
 
 
 def _trash_old(key: str, mode: str):
@@ -384,8 +400,15 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             k += 1
         seed = random.randrange(1 << 30)
         if montage.enabled(s) and not job.get("no_montage"):
+            hk = _screen_hook(s, pm, m, words, meta, job, category, used_hooks)
+            if hk and hk.get("post_title"):                  # для публикации: «Отар Кушанашвили про …» + теги людей
+                pm["title"] = hk["post_title"]
+                new = [("#" + x) for x in hk.get("tags", []) if x and ("#" + x) not in (pm.get("hashtags") or [])]
+                if new:
+                    pm["hashtags"] = list(pm.get("hashtags") or []) + new
+                    pm["description"] = (pm.get("description") or "") + " " + " ".join(new)
             info = montage.make(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8), category,
-                                job.get("montage_preset"), sig=an.get("sig"), hook=_screen_hook(s, pm, m, words, meta, job, category, used_hooks))
+                                job.get("montage_preset"), sig=an.get("sig"), hook=hk)
             info.setdefault("words", words)
         else:
             info = render_clip(meta, an["tr"], m, s, mode, out, seed, ctx, (f0, f0 + (f1 - f0) * 0.8),

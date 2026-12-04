@@ -191,7 +191,7 @@ def guest_name(source_title: str, uploader: str = "") -> str:
 
 
 def make(*, words: list[list], source_title: str = "", uploader: str = "", avoid: set[str] | None = None,
-         limit: int = LIMIT) -> str:
+         limit: int = LIMIT, speaker: str = "") -> str:
     """Лучшее название по смыслу клипа. Пусто — не нашлось ничего достойного (тогда вызывающий берёт запасное)."""
     avoid = avoid or set()
     ws = _words_of(words)
@@ -220,7 +220,7 @@ def make(*, words: list[list], source_title: str = "", uploader: str = "", avoid
             continue
         scored.append((_score(c, topic) + (0.0 if _interesting(c) else -2.5), c))
     scored.sort(key=lambda x: -x[0])
-    name = guest_name(source_title, uploader)
+    name = speaker or guest_name(source_title, uploader)
     for sc, c in scored:
         if sc < -3.0:           # ниже — это уже не название, а обрывок: пусть работает запасной вариант
             break

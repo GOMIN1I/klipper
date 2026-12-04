@@ -357,7 +357,7 @@ def download(url: str, s: dict, ctx=None, section: tuple[float, float] | None = 
     meta = {"path": str(files[0]), "title": d.get("title") or "video", "duration": d.get("duration"),
             "uploader": d.get("uploader") or d.get("channel") or "", "id": d.get("id"),
             "extractor": (d.get("extractor_key") or "").lower(), "webpage_url": d.get("webpage_url") or url,
-            "upload_date": d.get("upload_date") or "", **extras_of(d)}
+            "upload_date": d.get("upload_date") or "", "description": (d.get("description") or "")[:1500], **extras_of(d)}
     meta_f.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     return meta
 

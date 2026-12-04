@@ -926,6 +926,7 @@ function renderCaptions() {
   $("vTopText").classList.toggle("hidden", mode !== "fixed");
   $("vTopHint").classList.toggle("hidden", mode !== "auto");
   $("vTopText").value = S[K("top_text")] || "";
+  if ($("vSpeaker")) $("vSpeaker").value = S[K("speaker_name")] || "";
   // On YouTube the colour and font also serve the bottom caption: they stay.
   document.querySelectorAll(".cap-on").forEach((e) => e.classList.toggle("hidden", mode === "off" && S.mode !== "video"));
   document.querySelectorAll("#vColors .swatch").forEach((b) => b.classList.toggle("on", b.dataset.color === S[K("caption_color")]));

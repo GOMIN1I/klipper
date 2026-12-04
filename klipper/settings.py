@@ -13,10 +13,10 @@ PER_TAB = ["sliders", "skip_casino", "censor", "sub_position", "sub_color", "sub
            "ad_volume", "ad_label", "ad_when", "ad_after", "fx_hue", "fx_hue_max", "fx_zoom", "fx_zoom_max", "fx_tilt",
            "fx_tilt_max", "fx_grain", "fx_grain_amount", "fx_vignette", "fx_sharpen", "fx_border", "fx_border_color",
            "fx_border_width", "fx_progress", "fx_progress_color", "fx_progress_pos", "fx_particles",
-           "anim", "anim_file", "anim_text", "anim_palette", "anim_sound", "anim_logo"]
+           "anim", "anim_file", "anim_text", "anim_palette", "anim_sound", "anim_logo", "speaker_name"]
 
 # Оформление, которое уходит в пресет (всё, что не про источник/программу)
-LOOK_KEYS = [k for k in PER_TAB if k not in ("output_dir", "no_repeat", "keywords", "skip_casino", "sliders")] + [
+LOOK_KEYS = [k for k in PER_TAB if k not in ("output_dir", "no_repeat", "keywords", "skip_casino", "sliders", "speaker_name")] + [
     "uq_profile", "uq_levels", "dp_punch", "dp_shake", "dp_flash", "dp_emoji", "dp_sfx", "dp_sfx_volume",
     "dp_hook", "dp_hook_text", "dp_intensity", "dp_sat_folder", "dp_sfx_folder",
     "subtitles", "frame", "facecam_auto", "crop_x", "crop_y", "crop_zoom", "fill_blur", "fill_band", "cam_pos",
@@ -26,6 +26,7 @@ LOOK_KEYS = [k for k in PER_TAB if k not in ("output_dir", "no_repeat", "keyword
 SLIDERS = {"gun": 5, "laugh": 6, "chat": 7, "scream": 5, "impact": 4, "shout": 5, "react": 5}
 
 COMMON: dict[str, Any] = {
+    "speaker_name": "",           # кто говорит в видео (для названия «Отар про …»), если сам не определился
     "sliders": dict(SLIDERS), "skip_casino": True, "censor": False, "no_repeat": False, "keywords": "",
     "sub_position": "center", "sub_color": "#FFE000", "sub_font": "montserrat", "sub_size": 78, "sub_shift": 0,
     "top_mode": "auto", "top_text": "", "top_size": 84, "top_shift": 0, "caption_color": "#E0242B",
