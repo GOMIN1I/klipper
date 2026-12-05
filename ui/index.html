@@ -587,7 +587,7 @@
                 <button id="adPick">Выбрать</button>
                 <button id="adClear" class="hidden">Убрать</button>
               </div>
-              <div class="lbl hint">PNG, JPG, GIF, MP4, MOV или WEBM: нажми «Выбрать» или перетащи файл сюда. Прозрачный фон сохраняется.</div>
+              <div class="lbl hint">PNG, JPG, GIF, MP4, MOV или WEBM: нажми «Выбрать» или перетащи файл сюда. Прозрачный фон сохраняется. Ставится во все клипы, кроме фильмов, сериалов и реакций на кино.</div>
               <div id="adControls" class="img-controls hidden">
                 <div class="lbl" id="adState"></div>
                 <div class="lay-warn hidden" id="adWarn"></div>
@@ -600,7 +600,7 @@
                 </div>
                 <label class="sl hidden" id="adAfterRow"><span>Через</span><input type="range" min="3" max="30" step="1" data-ad="ad_after"><b></b></label>
                 <label class="sl" id="adSecondsRow"><span>Сколько секунд</span><input type="range" min="1" max="10" step="0.5" data-ad="ad_seconds"><b></b></label>
-                <label class="sl" id="adSpeedRow"><span>Ускорение</span><input type="range" min="1" max="2" step="0.1" data-ad="ad_speed"><b></b></label>
+                <label class="sl" id="adSpeedRow"><span>Ускорение</span><input type="range" min="1" max="1.1" step="0.05" data-ad="ad_speed"><b></b></label>
                 <label class="sl"><span>Размер</span><input type="range" min="10" max="100" step="1" data-ad="ad_size"><b></b></label>
                 <label class="sl"><span>Левее / правее</span><input type="range" min="0" max="100" step="1" data-ad="ad_x"><b></b></label>
                 <label class="sl"><span>Выше / ниже</span><input type="range" min="0" max="100" step="1" data-ad="ad_y"><b></b></label>
@@ -614,11 +614,12 @@
                   <div class="opt"><span>Звук рекламы</span><button class="switch" data-flag="ad_sound" role="switch" aria-label="Звук рекламы"></button></div>
                   <label class="sl" id="adVolRow"><span>Громкость</span><input type="range" min="5" max="100" step="5" data-ad="ad_volume"><b></b></label>
                 </div>
-                <div class="field-lbl">Пометка рекламы
+                <div class="field-lbl hidden">Пометка рекламы
                   <span class="tip" tabindex="0"><i class="ti ti-info-circle"></i><span class="tipbox">Мелкая строка под рекламой, например «Реклама. ООО «Ромашка», erid: 2Vabc». За платную рекламу в России обычно нужна такая пометка. Можно оставить пустой.</span></span>
                 </div>
-                <input type="text" id="adLabel" maxlength="200" placeholder="Реклама. Рекламодатель, erid: ...">
-                <div class="lbl hint">На предпросмотре справа нажми «Реклама»: её можно двигать мышкой, а колёсиком менять размер. В одном клипе её можно выключить или перенести в окне ✎.</div>
+                <input type="text" id="adLabel" class="hidden" maxlength="200" placeholder="Реклама. Рекламодатель, erid: ...">
+                <div class="lbl hint">На предпросмотре справа нажми «Реклама»: её можно двигать мышкой, а колёсиком менять размер.</div>
+                <button class="lay-reset" id="adApplyAll"><i class="ti ti-player-play"></i>Вставить в готовые клипы</button>
                 <button class="lay-reset" id="adReset"><i class="ti ti-restore"></i>Размер и место как было</button>
               </div>
             </div>

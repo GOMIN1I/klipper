@@ -1242,6 +1242,10 @@ $("adReset").onclick = async () => {
 $("adLabel").oninput = () => { S[K("ad_label")] = $("adLabel").value; adView = "ad"; placeAd(); };
 $("adLabel").onchange = () => save({ [K("ad_label")]: $("adLabel").value.trim() });
 $("adBuy").onclick = () => openKey();
+$("adApplyAll").onclick = async () => {
+  const r = await api.ad_apply_all();
+  if (r && r.error) alert(r.error);
+};
 
 // The banner on the preview (sketch and real frame alike): drag it, wheel = size.
 document.querySelectorAll(".ph-ad").forEach((e) => {
@@ -2069,6 +2073,11 @@ async function save(patch) {
 window.App = {
   onEvent(e) {
     if (e.kind === "update") { this.onUpdate(e); return; }
+    if (e.kind === "adbreak") {
+      setProgress(e.text, e.frac);
+      if (e.end) setTimeout(() => $("progress").classList.add("hidden"), 6000);
+      return;
+    }
     if (e.mode && live[e.mode] !== undefined) {  // remember the running cut of every tab
       if (e.kind === "start") live[e.mode] = { clips: [], text: "Начинаю", frac: 0, eta: null };
       const l = live[e.mode];

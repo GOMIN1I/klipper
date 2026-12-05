@@ -52,6 +52,26 @@ def last_for_ui(cut: dict | None) -> dict | None:
     return {"folder": cut["folder"], "title": cut["title"], "clips": clips}
 
 
+def _sponsor() -> dict:
+    from .engine import adbreak
+    cfg = adbreak.active()
+    return {"on": bool(cfg), "name": Path(cfg["file"]).stem if cfg else ""}
+
+
+def _readd_ad(c: dict | None) -> dict | None:
+    """Клип пересобран — рекламная пауза пропала: ставим заново (если реклама включена и клип подходит)."""
+    if not c:
+        return c
+    try:
+        from .engine import adbreak
+        c = dict(c)
+        c.pop("ad", None)
+        return adbreak.apply_clip(c)
+    except Exception:  # noqa: BLE001
+        log.exception("adbreak readd")
+        return c
+
+
 class Api:
     # --- старт и настройки -------------------------------------------------------------------
     @safe
@@ -289,7 +309,11 @@ class Api:
     @safe
     def rerender(self, file, top, bottom, mode, s=None, e=None, look=None, words=None, ad=None, cam=None):
         from .engine import editor
-        return editor.rerender(file, top or "", bottom or "", mode, s, e, look, words, cam)
+        r = editor.rerender(file, top or "", bottom or "", mode, s, e, look, words, cam)
+        if r.get("clip"):
+            c = store().update_clip(file, ad=None)
+            r["clip"] = clip_for_ui(_readd_ad(c))
+        return r
 
     # --- пресеты и каналы --------------------------------------------------------------------
     def _presets(self, s=None):
@@ -852,7 +876,8 @@ class Api:
             events.emit("edit", file=file, state="error", message=str(ex)[:300])
             raise
         c = store().update_clip(file, edit=e, length=int(round(montage.tl_duration(e) / e.get("speed", 1))),
-                                montage={**(c.get("montage") or {}), "preset": e.get("preset"), "edited": True})
+                                montage={**(c.get("montage") or {}), "preset": e.get("preset"), "edited": True}, ad=None)
+        c = _readd_ad(c)
         events.emit("edit", file=file, state="done", frac=1)
         return {"clip": clip_for_ui(c)}
 
@@ -990,6 +1015,18 @@ class Api:
             return {"error": "Нужна ссылка на видео"}
         return {"ok": True, "item": footage.add_url(kind, url.strip(), name, float(start or 0))}
 
+    # --- спонсорский баннер ---------------------------------------------------------------------------
+    @safe
+    def ad_apply_all(self):
+        import threading
+        from .engine import adbreak
+
+        def work():
+            r = adbreak.apply_all(lambda f, t: events.emit("adbreak", text=t, frac=f))
+            events.emit("adbreak", text=r.get("error") or f"Реклама добавлена в клипов: {r.get('done', 0)}", frac=None, end=True)
+        threading.Thread(target=work, daemon=True, name="ad-apply").start()
+        return {"ok": True}
+
     # --- квизы: английский, проверка, тест на … -------------------------------------------------------
     @safe
     def quiz_init(self):
@@ -1000,7 +1037,7 @@ class Api:
         return {"sections": quiz.SECTIONS, "settings": quiz.settings(), "topics": quiz.topics(), "levels": quiz.LEVELS,
                 "accounts": accs, "photos": [{"id": p.name, "url": server.media_url(p)} for p in bg.photos()],
                 "videos": [{"id": Path(v).name, "name": Path(v).stem} for v in bg.own_backgrounds()],
-                "jobs": quiz.jobs()}
+                "jobs": quiz.jobs(), "sponsor": _sponsor()}
 
     @safe
     def quiz_save(self, section, patch):
@@ -1059,14 +1096,6 @@ class Api:
                 return {"cancel": True}
         p = bg.add_photo(path)
         return {"ok": True, "photo": {"id": p.name, "url": server.media_url(p)}}
-
-    @safe
-    def quiz_ad_pick(self, section):
-        from . import quiz
-        path = osutil.pick_file(["png", "jpg", "jpeg", "gif", "webp", "mp4", "mov", "webm"], str(Path.home() / "Downloads"))
-        if not path:
-            return {"cancel": True}
-        return quiz.save_settings(section, {"ad_file": path, "ad_on": True})
 
     @safe
     def quiz_photo_remove(self, pid):

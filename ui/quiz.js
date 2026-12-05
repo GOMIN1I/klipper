@@ -131,13 +131,12 @@
   }
 
   function adBlock() {
-    const c = cfg(), name = (c.ad_file || "").split(/[\\/]/).pop();
-    return `<div class="toggle-row" style="border:0;padding-top:0"><span><b style="font-size:15px">Реклама в середине ролика</b><small>Кадр замирает на стыке вопросов ближе к середине (не раньше 12-й секунды), поверх — твой баннер, потом ролик идёт дальше</small></span>
-      <button class="switch ${c.ad_on ? "on" : ""}" data-sw="ad_on" role="switch" aria-checked="${!!c.ad_on}" aria-label="Реклама в середине"></button></div>
-      ${c.ad_on ? `<div class="qz-row" style="margin:8px 0"><span class="lbl">${name ? `<i class="ti ti-file"></i> ${esc(name)}` : "Файл не выбран: картинка, гифка или видео"}</span><button class="small" data-q="adpick"><i class="ti ti-upload"></i>${name ? "Заменить" : "Выбрать файл"}</button></div>
-      <div class="grid2"><label class="qz-f"><span>Сколько секунд (для картинки): <b>${c.ad_seconds}</b></span><input type="range" min="2" max="10" step="0.5" value="${c.ad_seconds}" data-c="ad_seconds"></label>
-        <label class="qz-f"><span>Размер: <b>${c.ad_size}%</b></span><input type="range" min="40" max="100" step="2" value="${c.ad_size}" data-c="ad_size"></label></div>
-      <label class="qz-f"><span>Пометка рекламы (необязательно)</span><input type="text" data-c="ad_label" value="${esc(c.ad_label || "")}" maxlength="200" placeholder="Реклама. Рекламодатель, erid: ..."></label>` : ""}`;
+    const c = cfg(), sp = I.sponsor || {};
+    const state = sp.on ? `<i class="ti ti-check"></i> Спонсор: ${esc(sp.name)} — ставится автоматически, без затухания, со своим звуком`
+      : "Баннер спонсора не выбран: включи его в настройках «Реклама в середине клипа» на вкладке «Стрим»";
+    return `<div class="toggle-row" style="border:0;padding-top:0"><span><b style="font-size:15px">Реклама в середине ролика</b><small>Кадр замирает на стыке вопросов ближе к середине (не раньше 12-й секунды), идёт баннер спонсора со звуком, потом ролик продолжается</small></span>
+      <button class="switch ${c.ad_on !== false ? "on" : ""}" data-sw="ad_on" role="switch" aria-checked="${c.ad_on !== false}" aria-label="Реклама в середине"></button></div>
+      ${c.ad_on !== false ? `<div class="qz-row" style="margin:8px 0"><span class="lbl">${state}</span></div>` : ""}`;
   }
 
   function qCard(q, i) {
@@ -230,7 +229,6 @@
       delete d._key; keep(); render(); toast(`Вопросов: ${d.questions.length}`); return;
     }
     if (a === "photo") { const r = await call("quiz_photo_add"); if (r.ok) { Q.init.photos.push(r.photo); render(); } return; }
-    if (a === "adpick") { const r = await call("quiz_ad_pick", Q.sec); if (r.settings) { Q.init.settings = r.settings; render(); } return; }
     if (a === "pub") { qs('.rail-btn[data-view="pub"]').click(); return; }
     if (a === "go") {
       b.disabled = true;

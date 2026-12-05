@@ -14,6 +14,8 @@ from klipper.quiz.templates import TEMPLATES
 def _used(tmp_path, monkeypatch):
     f = tmp_path / "used.json"
     monkeypatch.setattr(Q, "_used_file", lambda: f)
+    from klipper.engine import adbreak
+    monkeypatch.setattr(adbreak, "active", lambda mode=None: None)   # настоящие настройки рекламы не трогаем
 
 
 def test_parse_english_star_and_pairs():
@@ -75,13 +77,15 @@ def test_default_length_is_30_to_45(sec):
     assert at is not None and at >= 12 and abs(at - tpl.duration / 2) < 6
 
 
-def test_ad_inserted_mid_video(tmp_path):
+def test_ad_inserted_mid_video(tmp_path, monkeypatch):
     from PIL import Image
+    from klipper.engine import adbreak
     ad = tmp_path / "ad.png"
     Image.new("RGB", (600, 300), (255, 0, 80)).save(ad)
+    cfg = {"on": True, "file": str(ad), "speed": 1.0, "size": 90, "y": 46, "volume": 100, "seconds": 3}
+    monkeypatch.setattr(adbreak, "active", lambda mode=None: cfg)
     f = Q.autofill("english", Q.DEFAULTS["english"])
-    spec = {**Q.DEFAULTS["english"], **f, "format": "english", "bg": "city", "music": False,
-            "ad_on": True, "ad_file": str(ad), "ad_seconds": 3}
+    spec = {**Q.DEFAULTS["english"], **f, "format": "english", "bg": "city", "music": False, "ad_on": True}
     r = R.render(spec, tmp_path / "a.mp4")
     assert r["ad_at"] and r["duration"] > 33
 

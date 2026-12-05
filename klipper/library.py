@@ -361,8 +361,9 @@ def reuniq(file: str, profile: str | None = None) -> dict:
                          words_override=c.get("words") or [], beats=c.get("beats"), uniq_p=p)
     tmp.replace(file)
     render.thumb(Path(file), 1.0, Path(c["thumb"]))
-    c = store().update_clip(file, uniq=p, uniq_info=uniq.describe(p), uniq_strength=uniq.strength(p))
-    return {"clip": clip_for_ui(c)}
+    c = store().update_clip(file, uniq=p, uniq_info=uniq.describe(p), uniq_strength=uniq.strength(p), ad=None)
+    from .api import _readd_ad
+    return {"clip": clip_for_ui(_readd_ad(c))}
 
 
 # --- автопилот: новые видео у каналов, стримы у стримеров ---------------------------------------------------

@@ -460,6 +460,11 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
             c.update({k: m[k] for k in ("rating", "grade", "verdict", "part") if k in m})
             c["why"] = m.get("why", "")
         _quality_gate(c, s)
+        try:                                     # спонсорский баннер в середине (кроме фильмов и реакций)
+            from . import adbreak
+            adbreak.apply_clip(c, save=False)
+        except Exception:  # noqa: BLE001
+            log.exception("adbreak")
         store().add_hash(job["key"], str(out), h)
         known.append(h)
         store().add_used(job["key"], m["start"], m["end"])
