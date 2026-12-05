@@ -89,6 +89,7 @@ class English:
         self.qd = self.IN + self.T + self.REVEAL + self.OUT
         self.duration = len(self.qs) * self.qd + self.OUTRO
         self.thumb_t = self.IN + self.T * 0.45
+        self.breaks = [i * self.qd for i in range(1, len(self.qs))]
         self._badge = self._make_badge()
         self._cache: dict[int, dict] = {}
 
@@ -251,7 +252,7 @@ class English:
                 mix.add(s0 - 0.15, wh, 0.8)
             for k in range(len(self.qs[i]["options"][:4])):
                 mix.add(s0 + 0.14 + 0.09 * k, pop, 0.7)
-            mix.ticks(s0 + self.IN, self.T, 0.5, 0.9)
+            mix.ticks(s0 + self.IN, self.T, 1.0, 1.0)
             mix.add(s0 + self.IN + self.T, ding, 1.0)
         mix.add(len(self.qs) * self.qd, S.finale(), 0.8)
 
@@ -339,6 +340,7 @@ class Ladder(_CardBase):
         self.duration = self.INTRO + self.n * self.qd + self.OUTRO
         self.thumb_t = self.INTRO + 2 * self.qd + self.IN + 0.4 if self.n > 2 else self.INTRO + self.IN + 0.4
         self.opts = any(q.get("options") for q in self.qs)
+        self.breaks = [self.INTRO + i * self.qd for i in range(1, self.n)]
         self.card_y1 = 600 if self.opts else 430
         self.ring_cy = self.CARD_Y0 + 150
         top = self.card_y1 + 26
@@ -512,7 +514,7 @@ class Ladder(_CardBase):
         for i in range(self.n):
             s0 = self.INTRO + i * self.qd
             mix.add(s0 - 0.1, wh, 0.7)
-            mix.ticks(s0 + self.IN, self.T, 0.5, 0.9)
+            mix.ticks(s0 + self.IN, self.T, 1.0, 1.0)
             mix.add(s0 + self.IN + self.T, ding, 1.0)
         mix.add(self.INTRO + self.n * self.qd, S.finale(), 0.8)
 
@@ -542,6 +544,7 @@ class Persona(_CardBase):
         self.thumb_t = self.INTRO + self.IN + 0.6
         self.card_y1 = 470
         self.ring_cy = self.CARD_Y0 + 150
+        self.breaks = [self.INTRO + i * self.qd for i in range(1, self.n + 1)]
         self._cache: dict = {}
 
     def _rows(self, items: list[str], tall: bool = False, prefix: str = "") -> list[Sprite]:
@@ -624,7 +627,7 @@ class Persona(_CardBase):
             mix.add(s0 - 0.1, wh, 0.7)
             for k in range(len(self.qs[i]["options"][:4])):
                 mix.add(s0 + 0.12 + 0.08 * k, pop, 0.6)
-            mix.ticks(s0 + self.IN, self.T, 0.5, 0.9)
+            mix.ticks(s0 + self.IN, self.T, 1.0, 1.0)
         r0 = self.INTRO + self.n * self.qd
         mix.add(r0, S.finale(), 0.8)
         for k in range(len(self.results)):

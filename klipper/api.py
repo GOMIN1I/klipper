@@ -1061,6 +1061,14 @@ class Api:
         return {"ok": True, "photo": {"id": p.name, "url": server.media_url(p)}}
 
     @safe
+    def quiz_ad_pick(self, section):
+        from . import quiz
+        path = osutil.pick_file(["png", "jpg", "jpeg", "gif", "webp", "mp4", "mov", "webm"], str(Path.home() / "Downloads"))
+        if not path:
+            return {"cancel": True}
+        return quiz.save_settings(section, {"ad_file": path, "ad_on": True})
+
+    @safe
     def quiz_photo_remove(self, pid):
         from .quiz import bg
         bg.remove_photo(pid)

@@ -22,63 +22,60 @@ def _env(n: int, attack: float, decay: float) -> np.ndarray:
     return a * np.exp(-t / max(decay, 1e-4))
 
 
+def _lp(x: np.ndarray, k: int = 6) -> np.ndarray:
+    """Мягкий фильтр верхов: убирает «звон» и щелчки, которые режут ухо."""
+    return np.convolve(x, np.ones(k) / k, mode="same")
+
+
 def tick(high: bool = True) -> np.ndarray:
-    """Деревянный щелчок часов: короткий шум + резонанс."""
-    t = _t(0.06)
-    f = 2300 if high else 1700
-    tone = np.sin(2 * np.pi * f * t) * 0.6 + np.sin(2 * np.pi * f * 2.7 * t) * 0.25
-    noise = np.random.default_rng(3 if high else 4).standard_normal(len(t)) * 0.35
-    return ((tone + noise) * _env(len(t), 0.0008, 0.012) * 0.55).astype(np.float32)
+    """Тихий мягкий «тук» часов (дерево, без шума и писка)."""
+    t = _t(0.12)
+    f = 820 if high else 660
+    tone = np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * f * 1.5 * t)
+    return (_lp(tone * _env(len(t), 0.004, 0.03)) * 0.16).astype(np.float32)
 
 
-def _bell(f: float, dur: float, decay: float) -> np.ndarray:
+def _bell(f: float, dur: float, decay: float, bright: float = 0.25) -> np.ndarray:
     t = _t(dur)
-    s = (np.sin(2 * np.pi * f * t) + 0.45 * np.sin(2 * np.pi * f * 2.01 * t) + 0.18 * np.sin(2 * np.pi * f * 3.02 * t)
-         + 0.08 * np.sin(2 * np.pi * f * 4.2 * t))
-    return s * _env(len(t), 0.004, decay)
+    s = np.sin(2 * np.pi * f * t) + bright * np.sin(2 * np.pi * f * 2.0 * t) + bright * 0.3 * np.sin(2 * np.pi * f * 3.0 * t)
+    return s * _env(len(t), 0.012, decay)
 
 
 def ding() -> np.ndarray:
-    """Верный ответ: ми — си (квинта вверх), яркий колокольчик."""
-    a = _bell(1318.5, 0.9, 0.35)
-    b = _bell(1975.5, 1.1, 0.45)
-    out = np.zeros(int(SR * 1.25))
-    out[:len(a)] += a
-    off = int(SR * 0.11)
-    out[off:off + len(b)] += b
-    return (out / np.abs(out).max() * 0.6).astype(np.float32)
+    """Верный ответ: мягкий «маримба»-аккорд вверх (до — ми), тёплый, без резкой атаки."""
+    out = np.zeros(int(SR * 1.2))
+    for i, f in enumerate((523.25, 659.25, 783.99)):
+        b = _bell(f, 1.0, 0.32, 0.18)
+        off = int(SR * 0.07 * i)
+        out[off:off + len(b)] += b
+    out = _lp(out, 8)
+    return (out / np.abs(out).max() * 0.34).astype(np.float32)
 
 
 def pop() -> np.ndarray:
-    t = _t(0.09)
-    f = 520 + 900 * np.exp(-t / 0.02)
+    t = _t(0.1)
+    f = 420 + 260 * np.exp(-t / 0.03)
     ph = 2 * np.pi * np.cumsum(f) / SR
-    return (np.sin(ph) * _env(len(t), 0.002, 0.03) * 0.35).astype(np.float32)
+    return (_lp(np.sin(ph) * _env(len(t), 0.006, 0.035)) * 0.12).astype(np.float32)
 
 
-def whoosh(dur: float = 0.38) -> np.ndarray:
+def whoosh(dur: float = 0.42) -> np.ndarray:
     n = int(SR * dur)
     noise = np.random.default_rng(7).standard_normal(n)
-    # грубый полосовой фильтр с «проездом» частоты: сглаживание скользящим окном переменной длины
-    out = np.zeros(n)
-    k = np.linspace(40, 6, n).astype(int)
-    cs = np.concatenate([[0], np.cumsum(noise)])
-    idx = np.arange(n)
-    lo = np.maximum(0, idx - k)
-    out = (cs[idx + 1] - cs[lo]) / (idx + 1 - lo)
-    out = out - np.convolve(out, np.ones(60) / 60, mode="same")
-    env = np.sin(np.pi * np.linspace(0, 1, n)) ** 1.6
+    out = np.convolve(noise, np.ones(120) / 120, mode="same")       # только низы-середина, без шипения
+    env = np.sin(np.pi * np.linspace(0, 1, n)) ** 2
     out = out * env
-    return (out / (np.abs(out).max() + 1e-9) * 0.28).astype(np.float32)
+    return (out / (np.abs(out).max() + 1e-9) * 0.1).astype(np.float32)
 
 
 def finale() -> np.ndarray:
-    out = np.zeros(int(SR * 1.4))
-    for i, f in enumerate((1046.5, 1318.5, 1568.0, 2093.0)):
-        b = _bell(f, 1.0, 0.3 + i * 0.08)
-        off = int(SR * 0.09 * i)
+    out = np.zeros(int(SR * 1.6))
+    for i, f in enumerate((523.25, 659.25, 783.99, 1046.5)):
+        b = _bell(f, 1.2, 0.38, 0.15)
+        off = int(SR * 0.1 * i)
         out[off:off + len(b)] += b
-    return (out / np.abs(out).max() * 0.5).astype(np.float32)
+    out = _lp(out, 8)
+    return (out / np.abs(out).max() * 0.3).astype(np.float32)
 
 
 class Mix:
@@ -95,7 +92,7 @@ class Mix:
         n = min(len(snd), len(self.buf) - i)
         self.buf[i:i + n] += snd[:n] * gain
 
-    def ticks(self, start: float, dur: float, step: float = 0.5, gain: float = 1.0) -> None:
+    def ticks(self, start: float, dur: float, step: float = 1.0, gain: float = 1.0) -> None:
         hi, lo = tick(True), tick(False)
         k = 0
         t = start

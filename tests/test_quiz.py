@@ -64,10 +64,26 @@ def test_norm_keeps_right_answer_when_blank_option_removed():
     assert qs[0]["options"][qs[0]["answer"]] == "cat"
 
 
-def test_ladder_length_fits_shorts_rule():
-    f = Q.autofill("check", {"topic": "Наука", "count": 10})
-    tpl = TEMPLATES["ladder"]({**Q.DEFAULTS["check"], **f, "format": "ladder"})
-    assert 40 <= tpl.duration <= 55
+@pytest.mark.parametrize("sec", ["english", "check", "test"])
+def test_default_length_is_30_to_45(sec):
+    f = Q.autofill(sec, Q.DEFAULTS[sec])
+    fmt = Q.SECTIONS[sec]["format"]
+    tpl = TEMPLATES[fmt]({**Q.DEFAULTS[sec], **f, "format": fmt})
+    assert 30 <= tpl.duration <= 45, tpl.duration
+    from klipper.quiz.render import ad_point
+    at = ad_point(tpl)
+    assert at is not None and at >= 12 and abs(at - tpl.duration / 2) < 6
+
+
+def test_ad_inserted_mid_video(tmp_path):
+    from PIL import Image
+    ad = tmp_path / "ad.png"
+    Image.new("RGB", (600, 300), (255, 0, 80)).save(ad)
+    f = Q.autofill("english", Q.DEFAULTS["english"])
+    spec = {**Q.DEFAULTS["english"], **f, "format": "english", "bg": "city", "music": False,
+            "ad_on": True, "ad_file": str(ad), "ad_seconds": 3}
+    r = R.render(spec, tmp_path / "a.mp4")
+    assert r["ad_at"] and r["duration"] > 33
 
 
 @pytest.mark.parametrize("fmt", ["english", "ladder", "persona"])

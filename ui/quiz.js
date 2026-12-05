@@ -72,6 +72,7 @@
           </div>
           ${sec === "test" ? `<div class="panel"><h2>Расшифровка в конце</h2><p class="lbl">Что значит, если у зрителя больше ответов А, Б, В или Г. Нужно минимум два.</p>
             ${draft().results.map((r, i) => `<label class="qz-res"><span class="qz-let t${i}">${"АБВГ"[i]}</span><input type="text" data-res="${i}" value="${esc(r)}" placeholder="Больше ${"АБВГ"[i]} — …"></label>`).join("")}</div>` : ""}
+          <div class="panel">${adBlock()}</div>
           <div class="panel"><h2>Канал для публикации</h2>
             ${I.accounts.length ? `<p class="lbl">Видео этого раздела уходят только в отмеченные аккаунты. У каждого раздела — свой канал.</p>
               <div class="qz-accs">${I.accounts.map((a) => `<label class="qz-acc"><input type="checkbox" data-acc="${a.id}" ${(c.accounts || []).includes(a.id) ? "checked" : ""}><i class="ti ${PLAT_IC[a.platform] || "ti-world"}"></i>${esc(a.name)}${a.handle ? ` <small>@${esc(a.handle)}</small>` : ""}</label>`).join("")}</div>
@@ -104,6 +105,7 @@
       <div class="qz-f"><span>Как спрашивать</span><div class="chips">
         <button class="chip${c.direction === "ru_en" ? " on" : ""}" data-c="direction" data-v="ru_en">«Как переводится путешествовать?» → travel</button>
         <button class="chip${c.direction === "en_ru" ? " on" : ""}" data-c="direction" data-v="en_ru">«Что значит travel?» → путешествовать</button></div></div>
+      <label class="qz-f"><span>Слов в видео (для «Заполнить» и пачки): 5 слов ≈ 36 с</span><input type="number" min="3" max="7" data-c="count" value="${c.count}"></label>
       ${timer}
       <div class="qz-f"><span>Фон</span><div class="chips">
         <button class="chip${["auto", "photos"].includes(c.bg) ? " on" : ""}" data-c="bg" data-v="auto">Фото городов по кругу</button>
@@ -117,7 +119,7 @@
       <div class="qz-f"><span>Тема (для «Заполнить» и подписи на карточке)</span><div class="chips">${I.topics.check.map((t) => `<button class="chip${c.topic === t.name ? " on" : ""}" data-c="topic" data-v="${esc(t.name)}">${esc(t.name)} <b>${t.count}</b></button>`).join("")}
         <button class="chip${c.topic === "Микс" ? " on" : ""}" data-c="topic" data-v="Микс">Микс</button></div></div>
       <div class="grid2"><label class="qz-f"><span>Надпись сверху (имя канала)</span><input type="text" data-c="brand" value="${esc(c.brand || "")}" maxlength="28"></label>
-        <label class="qz-f"><span>Вопросов в видео</span><input type="number" min="3" max="12" data-c="count" value="${c.count}"></label></div>
+        <label class="qz-f"><span>Вопросов в видео (8 ≈ 42 с)</span><input type="number" min="3" max="12" data-c="count" value="${c.count}"></label></div>
       ${timer}
       <div class="toggle-row"><span>Показывать 3 варианта ответа<small>Иначе — вопрос, таймер и сразу верный ответ, как в примере</small></span><button class="switch ${c.with_options ? "on" : ""}" data-sw="with_options" role="switch" aria-checked="${!!c.with_options}" aria-label="Варианты ответа"></button></div>
       ${music}`;
@@ -126,6 +128,16 @@
       <div class="qz-f"><span>Готовые тесты — нажми, чтобы подставить целиком</span><div class="chips">${I.topics.test.map((t) => `<button class="chip" data-ready="${esc(t.name)}">${esc(t.name)}</button>`).join("")}</div></div>
       <label class="qz-f"><span>Надпись сверху (имя канала)</span><input type="text" data-c="brand" value="${esc(cfg().brand || "")}" maxlength="28"></label>
       ${timer}${music}`;
+  }
+
+  function adBlock() {
+    const c = cfg(), name = (c.ad_file || "").split(/[\\/]/).pop();
+    return `<div class="toggle-row" style="border:0;padding-top:0"><span><b style="font-size:15px">Реклама в середине ролика</b><small>Кадр замирает на стыке вопросов ближе к середине (не раньше 12-й секунды), поверх — твой баннер, потом ролик идёт дальше</small></span>
+      <button class="switch ${c.ad_on ? "on" : ""}" data-sw="ad_on" role="switch" aria-checked="${!!c.ad_on}" aria-label="Реклама в середине"></button></div>
+      ${c.ad_on ? `<div class="qz-row" style="margin:8px 0"><span class="lbl">${name ? `<i class="ti ti-file"></i> ${esc(name)}` : "Файл не выбран: картинка, гифка или видео"}</span><button class="small" data-q="adpick"><i class="ti ti-upload"></i>${name ? "Заменить" : "Выбрать файл"}</button></div>
+      <div class="grid2"><label class="qz-f"><span>Сколько секунд (для картинки): <b>${c.ad_seconds}</b></span><input type="range" min="2" max="10" step="0.5" value="${c.ad_seconds}" data-c="ad_seconds"></label>
+        <label class="qz-f"><span>Размер: <b>${c.ad_size}%</b></span><input type="range" min="40" max="100" step="2" value="${c.ad_size}" data-c="ad_size"></label></div>
+      <label class="qz-f"><span>Пометка рекламы (необязательно)</span><input type="text" data-c="ad_label" value="${esc(c.ad_label || "")}" maxlength="200" placeholder="Реклама. Рекламодатель, erid: ..."></label>` : ""}`;
   }
 
   function qCard(q, i) {
@@ -218,6 +230,7 @@
       delete d._key; keep(); render(); toast(`Вопросов: ${d.questions.length}`); return;
     }
     if (a === "photo") { const r = await call("quiz_photo_add"); if (r.ok) { Q.init.photos.push(r.photo); render(); } return; }
+    if (a === "adpick") { const r = await call("quiz_ad_pick", Q.sec); if (r.settings) { Q.init.settings = r.settings; render(); } return; }
     if (a === "pub") { qs('.rail-btn[data-view="pub"]').click(); return; }
     if (a === "go") {
       b.disabled = true;
@@ -245,7 +258,7 @@
         img.src = r.image; img.classList.add("on"); e.classList.add("hidden");
         sl.max = r.duration; if (Q.prevT === null) sl.value = 0;
         const n = draft().questions.length;
-        const warn = Q.sec === "check" && (r.duration < 40 || r.duration > 58) ? " · для монетизации лучше 40–55 с" : "";
+        const warn = r.duration < 30 ? " · коротко: добавь вопрос (нужно 30–45 с)" : r.duration > 46 ? " · длинно: убери вопрос (нужно 30–45 с)" : " · длина в норме";
         dur.textContent = `Длина видео: ${r.duration} с · вопросов: ${n}${warn}`;
       } else { img.classList.remove("on"); e.classList.remove("hidden"); dur.textContent = ""; }
     }, delay);

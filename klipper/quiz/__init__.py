@@ -35,10 +35,13 @@ SECTIONS = {
 }
 LEVELS = ["A1", "A2", "B1", "B2", "C1"]
 DEFAULTS = {
-    "english": {"level": "A2", "direction": "ru_en", "timer": 4.0, "count": 3, "bg": "auto", "music": True},
-    "check": {"topic": "География", "timer": 3.0, "count": 10, "brand": "Проверь себя", "music": True, "with_options": False},
+    "english": {"level": "A2", "direction": "ru_en", "timer": 4.0, "count": 5, "bg": "auto", "music": True},
+    "check": {"topic": "География", "timer": 3.0, "count": 8, "brand": "Проверь себя", "music": True, "with_options": False},
     "test": {"timer": 4.0, "brand": "Тесты", "music": True},
 }
+# Реклама в середине квиза: файл (картинка, гифка, видео), сколько секунд, подпись. Своя для каждого раздела.
+AD_DEFAULTS = {"ad_on": False, "ad_file": "", "ad_seconds": 4.0, "ad_size": 86, "ad_y": 46, "ad_label": "", "ad_volume": 60}
+TARGET = (30.0, 45.0)        # длина ролика: реклама в середине не наступает слишком рано
 _EMOJI = re.compile("[\U00010000-\U0010FFFF☀-➿️‍]")
 
 
@@ -53,7 +56,7 @@ def settings() -> dict:
     out = {}
     for sec, d in DEFAULTS.items():
         cur = dict(raw.get(sec) or {})
-        out[sec] = {**d, "accounts": [], "autopost": False, **cur}
+        out[sec] = {**d, **AD_DEFAULTS, "accounts": [], "autopost": False, **cur}
     return out
 
 
@@ -63,7 +66,7 @@ def save_settings(section: str, patch: dict) -> dict:
         return {"error": "Нет такого раздела"}
     raw = dict(store().settings().get("quiz") or {})
     cur = dict(raw.get(section) or {})
-    allowed = set(DEFAULTS[section]) | {"accounts", "autopost", "music_id"}
+    allowed = set(DEFAULTS[section]) | set(AD_DEFAULTS) | {"accounts", "autopost", "music_id"}
     cur.update({k: v for k, v in (patch or {}).items() if k in allowed})
     raw[section] = cur
     store().save_settings({"quiz": raw})
@@ -133,7 +136,7 @@ def autofill(section: str, opts: dict | None = None, mark: bool = False) -> dict
         en = _bank("english")
         level = str(opts.get("level") or "A2").upper()
         words = en.get(level) or en["A2"]
-        n = max(1, min(6, int(opts.get("count") or 3)))
+        n = max(1, min(7, int(opts.get("count") or 5)))
         key = f"en:{level}"
         chosen = _pick_fresh(words, key, lambda w: w[1], n, rnd)
         direction = opts.get("direction") or "ru_en"
@@ -162,7 +165,7 @@ def autofill(section: str, opts: dict | None = None, mark: bool = False) -> dict
             pool = [(*q, topic) for q in ch.get(topic) or []]
         if not pool:
             return {"error": "Нет вопросов по этой теме"}
-        n = max(3, min(12, int(opts.get("count") or 10)))
+        n = max(3, min(12, int(opts.get("count") or 8)))
         key = f"check:{topic}"
         # по сложности: ~30% лёгких, ~40% средних, остальное сложные — лестница идёт вверх
         want = {1: round(n * 0.3), 2: round(n * 0.4)}

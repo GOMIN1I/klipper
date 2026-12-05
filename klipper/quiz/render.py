@@ -35,6 +35,9 @@ def _music(spec: dict, seed: int) -> Path | None:
     try:
         from .. import music
         items = (music.catalog({}) or {}).get("items") or []
+        if not items:                       # каталог пуст — подтягиваем музыку из папки пользователя
+            music.ensure_default_library()
+            items = (music.catalog({}) or {}).get("items") or []
     except Exception:  # noqa: BLE001
         return None
     want = spec.get("music_id")
@@ -78,14 +81,14 @@ def render(spec: dict, out: Path, progress=None, seed: int | None = None) -> dic
         cmd += ["-f", "lavfi", "-i", f"color=c=black:s=1080x1920:r={fps}"]
         vf = "[0:v]null[bg]"
     cmd += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1080x1920", "-r", str(fps), "-i", "-", "-i", str(wav)]
-    af = "[2:a]aformat=sample_rates=44100:channel_layouts=stereo[s]"
+    af = "[2:a]aformat=sample_rates=44100:channel_layouts=stereo,lowpass=f=6000,volume=0.8[s]"
     if mus:
         cmd += ["-stream_loop", "-1", "-i", str(mus)]
-        vol = float(spec.get("music_volume") or 0.13)
+        vol = float(spec.get("music_volume") or 0.24)
         af += (f";[3:a]aformat=sample_rates=44100:channel_layouts=stereo,volume={vol:.3f},"
-               f"afade=t=in:d=0.6,afade=t=out:st={max(0, dur - 1.6):.2f}:d=1.5[m];[s][m]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+               f"afade=t=in:d=0.6,afade=t=out:st={max(0, dur - 1.6):.2f}:d=1.5[m];[s][m]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-15:TP=-2:LRA=9[a]")
     else:
-        af += ";[s]loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+        af += ";[s]loudnorm=I=-15:TP=-2:LRA=9[a]"
     cmd += ["-filter_complex", f"{vf};[bg][1:v]overlay=0:0:format=auto,format=yuv420p[v];{af}",
             "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}", "-r", str(fps),
             "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
@@ -109,12 +112,94 @@ def render(spec: dict, out: Path, progress=None, seed: int | None = None) -> dic
     thumb = out.with_suffix(".jpg")
     subprocess.run([paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{tpl.thumb_t:.2f}", "-i", str(out),
                     "-frames:v", "1", "-q:v", "3", str(thumb)], capture_output=True)
+    ad_at = None
+    if spec.get("ad_on") and spec.get("ad_file") and Path(spec["ad_file"]).exists():
+        if progress:
+            progress(0.97, "Вставляю рекламу")
+        ad_at = ad_point(tpl)
+        if ad_at is not None:
+            dur = insert_ad(out, spec, ad_at, tmpd)
     for p in tmpd.iterdir():
         p.unlink(missing_ok=True)
     tmpd.rmdir()
     if progress:
         progress(1.0, "Готово")
-    return {"file": str(out), "thumb": str(thumb), "duration": round(dur, 2), "music": mus.name if mus else ""}
+    return {"file": str(out), "thumb": str(thumb), "duration": round(dur, 2), "music": mus.name if mus else "", "ad_at": ad_at}
+
+
+def ad_point(tpl, min_t: float = 12.0) -> float | None:
+    """Стык вопросов ближе всего к середине ролика, не раньше min_t секунд и не в последние 8 секунд."""
+    ok = [b for b in getattr(tpl, "breaks", []) if min_t <= b <= tpl.duration - 8]
+    if not ok:
+        return None
+    return min(ok, key=lambda b: abs(b - tpl.duration / 2))
+
+
+def _ad_layer(spec: dict, tmpd: Path) -> Path | None:
+    """Подпись рекламы («Реклама. …, erid») картинкой — рисуем шрифтом Клиппера, без зависимостей ffmpeg."""
+    from PIL import Image, ImageDraw
+    lab = str(spec.get("ad_label") or "").strip()
+    if not lab:
+        return None
+    f = D.font("sans", 30, "semibold")
+    lines = D.wrap(lab, f, 960, 2)
+    h = int(D.block_h(lines, f) + 24)
+    im = Image.new("RGBA", (1080, h), (0, 0, 0, 0))
+    D.text_block(ImageDraw.Draw(im), lines, f, 540, 12, (255, 255, 255, 210), align="center")
+    p = tmpd / "adlabel.png"
+    im.save(p)
+    return p
+
+
+def insert_ad(out: Path, spec: dict, at: float, tmpd: Path) -> float:
+    """Кадр в точке at замирает (слегка затемнён), поверх — реклама на ad_seconds секунд (видео — своей длины, до 15 с),
+    потом ролик идёт дальше. Возвращает новую длину."""
+    from ..engine import media
+    ad = Path(spec["ad_file"])
+    kind = media.media_kind(str(ad))
+    if kind == "still":
+        dur_ad = max(1.0, min(10.0, float(spec.get("ad_seconds") or 4)))
+        ad_in = ["-loop", "1", "-framerate", "30", "-t", f"{dur_ad:.2f}", "-i", str(ad)]
+    else:
+        dur_ad = max(1.0, min(15.0, media.duration(str(ad)) or float(spec.get("ad_seconds") or 4)))
+        ad_in = ["-t", f"{dur_ad:.2f}", "-i", str(ad)]
+    has_aud = kind == "video" and media.has_audio(str(ad))
+    size = max(30, min(100, int(spec.get("ad_size") or 86))) / 100
+    w = int(1080 * size) // 2 * 2
+    y = max(0, min(100, float(spec.get("ad_y") or 46))) / 100
+    label = _ad_layer(spec, tmpd)
+    src = tmpd / "noad.mp4"
+    out.replace(src)
+    total = media.duration(str(src))
+    cmd = [paths.FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src), *ad_in]
+    if label:
+        cmd += ["-loop", "1", "-framerate", "30", "-t", f"{dur_ad:.2f}", "-i", str(label)]
+    fc = (f"[0:v]split=3[v0][v1][v2];[v0]trim=0:{at:.3f},setpts=PTS-STARTPTS[a];"
+          f"[v1]trim={at:.3f}:{at + 0.04:.3f},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={dur_ad:.2f},"
+          f"trim=0:{dur_ad:.3f},drawbox=x=0:y=0:w=iw:h=ih:c=black@0.55:t=fill,boxblur=6[fz];"
+          f"[1:v]scale={w}:-2,format=rgba,fade=t=in:d=0.25:alpha=1,setpts=PTS-STARTPTS[ad];"
+          f"[fz][ad]overlay=x=(W-w)/2:y=(H-h)*{y:.3f}:shortest=0:eof_action=pass[fa];")
+    if label:
+        fc += "[fa][2:v]overlay=x=0:y=H-h-330[fb];"
+    else:
+        fc += "[fa]null[fb];"
+    fc += (f"[v2]trim={at:.3f},setpts=PTS-STARTPTS[b];[a][fb][b]concat=n=3:v=1:a=0,fps=30,format=yuv420p[v];"
+           f"[0:a]asplit=2[x0][x1];[x0]atrim=0:{at:.3f},asetpts=PTS-STARTPTS,afade=t=out:st={max(0, at - 0.3):.2f}:d=0.3[aa];"
+           f"[x1]atrim={at:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.3[ab];")
+    vol = max(5, min(100, int(spec.get("ad_volume") or 60))) / 100
+    if has_aud:
+        fc += f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume={vol:.2f},apad,atrim=0:{dur_ad:.3f}[am];"
+    else:
+        fc += f"anullsrc=r=44100:cl=stereo,atrim=0:{dur_ad:.3f}[am];"
+    fc += "[aa][am][ab]concat=n=3:v=0:a=1[aout]"
+    cmd += ["-filter_complex", fc, "-map", "[v]", "-map", "[aout]", "-c:v", "libx264", "-preset", "medium", "-crf", "19",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0:
+        src.replace(out)                   # реклама не встала — оставляем ролик без неё, но не ломаем
+        log.warning("quiz ad: %s", r.stderr.decode("utf-8", "replace")[-400:])
+        return total
+    return total + dur_ad
 
 
 def preview(spec: dict, t: float | None = None) -> "Image.Image":
