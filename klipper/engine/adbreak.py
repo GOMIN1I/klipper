@@ -5,7 +5,8 @@
 Как сделано: в точке ближе к середине (в паузе речи или на стыке вопросов квиза) кадр замирает, затемняется и
 размывается, поверх идёт баннер со звуком на 100%, звук ролика выключен; потом ролик продолжается с того же места.
 
-Не ставится в фильмы, сериалы и реакции на фильмы («Зубарев смотрит …») — пока так решил пользователь."""
+Не ставится в фильмы, сериалы и реакции на фильмы («Зубарев смотрит …») и в клипы с оценкой нейросети ниже
+ad_min_score (75) — так решил пользователь."""
 from __future__ import annotations
 
 import logging
@@ -43,7 +44,20 @@ def active(mode: str | None = None) -> dict | None:
     return c if c["on"] and c["file"] and Path(c["file"]).exists() else None
 
 
-def eligible(clip: dict) -> bool:
+def min_score() -> int:
+    from ..store import get as store
+    try:
+        return int(store().settings().get("ad_min_score", 75) or 0)
+    except Exception:  # noqa: BLE001
+        return 75
+
+
+def eligible(clip: dict, threshold: int | None = None) -> bool:
+    """Подходит ли клип для рекламы: не фильм/сериал/реакция и оценка нейросети не ниже порога (по умолчанию 75)."""
+    score = (clip.get("viral") or {}).get("score")
+    lim = min_score() if threshold is None else threshold
+    if score is not None and lim and float(score) < lim:
+        return False
     if (clip.get("mode") or "") in SKIP_MODES or (clip.get("category") or "") in SKIP_CATEGORIES:
         return False
     pre = {(clip.get("montage") or {}).get("preset"), (clip.get("edit") or {}).get("preset")}

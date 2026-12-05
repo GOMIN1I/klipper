@@ -18,7 +18,13 @@ from klipper.engine import adbreak
     ({"mode": "video", "category": "series"}, False),
 ])
 def test_eligible_skips_films_series_and_reactions(clip, ok):
-    assert adbreak.eligible(clip) is ok
+    assert adbreak.eligible(clip, threshold=0) is ok
+
+
+@pytest.mark.parametrize("score,ok", [(74, False), (75, True), (83, True), (None, True)])
+def test_only_clips_rated_75_and_up(score, ok):
+    clip = {"mode": "twitch", "category": "stream", "viral": {"score": score} if score is not None else None}
+    assert adbreak.eligible(clip, threshold=75) is ok
 
 
 def test_speed_capped_at_1_1(monkeypatch):

@@ -1149,6 +1149,7 @@ function adText(key, v) {
   if (key === "ad_after") return `${Math.round(v)} с`;
   if (key === "ad_speed") return "×" + Number(v).toFixed(1).replace(".", ",");
   if (key === "ad_x") return lookText({ kind: "x" }, v);
+  if (key === "ad_min_score") return Number(v) > 0 ? `${Math.round(v)}+` : "во все";
   return Math.round(v) + "%";
 }
 

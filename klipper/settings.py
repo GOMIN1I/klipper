@@ -78,6 +78,7 @@ DEFAULTS: dict[str, Any] = {
     "live_quality": 720, "live_buffer_min": 20, "live_keep_full": False, "live_sensitivity": 6, "live_min_gap": 75,
     "live_max_per_hour": 12, "live_pre": 35, "live_post": 20,
     "updates_auto": True,
+    "ad_min_score": 75,           # реклама в середине — только в клипы с оценкой нейросети от стольки (0 — во все)
     # монтаж (engine/montage.py): "" — пресет подбирается сам по категории, "off" — без монтажа, иначе id пресета
     "montage_force": "", "montage_platform": "",
     # вкладка «Кино»
