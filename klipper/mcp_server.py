@@ -249,6 +249,38 @@ def list_cuts(limit: int = 10, mode: str | None = None) -> list[dict]:
     return out
 
 
+@server.tool(description=(
+    "Сделать видео-квиз 9:16 без исходного видео. section: english (Как переводится слово? 3 варианта, уровень A1–C1), "
+    "check (лестница проверки знаний из 5–12 вопросов; topic: География, История, Языки, Наука, Кино и культура, Эрудиция, Микс) "
+    "или test (тест на …/кто ты: варианты без верного ответа + results — расшифровка для А, Б, В, Г). "
+    "questions — свои вопросы: english [{word, options[3], answer(индекс верного)}], check [{q, a} или {q, options, answer}], "
+    "test [{q, options[2-4]}]. Пусто — Клиппер возьмёт вопросы из своего банка без повторов. count — сколько видео сделать "
+    "(каждое со своими вопросами). Готовые видео попадают в «Клипы», а если к разделу привязан канал и включено "
+    "«сразу в план» — в публикацию. Рендер ~5–15 с на видео."))
+def make_quiz(section: str, count: int = 1, questions: list | None = None, results: list | None = None,
+              level: str | None = None, direction: str | None = None, topic: str | None = None,
+              test_name: str | None = None, title: str | None = None, timer: float | None = None,
+              with_options: bool | None = None) -> dict:
+    from . import quiz
+    if section not in quiz.SECTIONS:
+        return {"error": "section: english | check | test"}
+    spec = {k: v for k, v in {"level": level, "direction": direction, "topic": topic, "test_name": test_name,
+                              "title": title, "timer": timer, "with_options": with_options,
+                              "questions": questions, "results": results}.items() if v not in (None, "", [])}
+    out = []
+    for i in range(max(1, min(20, int(count or 1)))):
+        sp = dict(spec) if (questions and i == 0) or not questions else {k: v for k, v in spec.items() if k not in ("questions", "results", "title")}
+        r = quiz.start(section, sp, sync=True)
+        if r.get("error"):
+            return {"error": r["error"], "done": out}
+        j = r["job"]
+        out.append({"file": j.get("file"), "title": j.get("title"), "duration_s": j.get("duration"), "state": j.get("state"),
+                    "error": j.get("error") or None, "planned_posts": j.get("planned", 0)})
+        if questions:
+            break
+    return {"videos": out}
+
+
 @server.tool(description="Клипы одной нарезки. folder — путь из list_cuts или 'last' для последней.")
 def get_clips(folder: str = "last") -> dict:
     cut = _store().cuts(None, 1)[0] if folder == "last" and _store().cuts(None, 1) else _store().cut(folder)

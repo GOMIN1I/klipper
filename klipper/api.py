@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import datetime as dt
 import functools
 import json
@@ -988,6 +989,82 @@ class Api:
         if not (url or "").startswith("http"):
             return {"error": "Нужна ссылка на видео"}
         return {"ok": True, "item": footage.add_url(kind, url.strip(), name, float(start or 0))}
+
+    # --- квизы: английский, проверка, тест на … -------------------------------------------------------
+    @safe
+    def quiz_init(self):
+        from . import publish, quiz
+        from .quiz import bg
+        accs = [{"id": a["id"], "name": a.get("name") or a.get("handle") or a["platform"], "platform": a["platform"],
+                 "handle": a.get("handle", "")} for a in publish.accounts()]
+        return {"sections": quiz.SECTIONS, "settings": quiz.settings(), "topics": quiz.topics(), "levels": quiz.LEVELS,
+                "accounts": accs, "photos": [{"id": p.name, "url": server.media_url(p)} for p in bg.photos()],
+                "videos": [{"id": Path(v).name, "name": Path(v).stem} for v in bg.own_backgrounds()],
+                "jobs": quiz.jobs()}
+
+    @safe
+    def quiz_save(self, section, patch):
+        from . import quiz
+        return quiz.save_settings(section, patch or {})
+
+    @safe
+    def quiz_autofill(self, section, opts=None):
+        from . import quiz
+        r = quiz.autofill(section, opts or {})
+        return {k: v for k, v in r.items() if k not in ("_ids", "_key")} | ({"_ids": r["_ids"], "_key": r["_key"]} if "_key" in r else {})
+
+    @safe
+    def quiz_parse(self, section, text):
+        from . import quiz
+        return quiz.parse_text(section, text or "")
+
+    @safe
+    def quiz_preview(self, section, spec, t=None):
+        from . import quiz
+        from .quiz.render import preview
+        sp = {**quiz.settings().get(section, {}), **(spec or {}), "format": quiz.SECTIONS[section]["format"]}
+        sp["questions"] = quiz._norm_questions(section, sp.get("questions") or [])
+        if not sp["questions"]:
+            return {"error": "Заполни хотя бы один вопрос"}
+        if section == "test" and len([r for r in sp.get("results") or [] if str(r).strip()]) < 2:
+            sp["results"] = ["…", "…"]
+        img = preview(sp, t)
+        img.thumbnail((432, 768))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=86)
+        from .quiz.render import build
+        return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode(), "duration": round(build(sp).duration, 1)}
+
+    @safe
+    def quiz_render(self, section, spec):
+        from . import quiz
+        return quiz.start(section, spec or {})
+
+    @safe
+    def quiz_batch(self, section, spec, count):
+        from . import quiz
+        return quiz.batch(section, spec or {}, count)
+
+    @safe
+    def quiz_jobs(self):
+        from . import quiz
+        return {"jobs": quiz.jobs()}
+
+    @safe
+    def quiz_photo_add(self, path=None):
+        from .quiz import bg
+        if not path:
+            path = osutil.pick_file(["jpg", "jpeg", "png", "webp", "heic"], str(Path.home() / "Pictures"))
+            if not path:
+                return {"cancel": True}
+        p = bg.add_photo(path)
+        return {"ok": True, "photo": {"id": p.name, "url": server.media_url(p)}}
+
+    @safe
+    def quiz_photo_remove(self, pid):
+        from .quiz import bg
+        bg.remove_photo(pid)
+        return {"ok": True}
 
     # --- сводка для главной ---------------------------------------------------------------------------
     @safe

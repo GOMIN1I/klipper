@@ -28,7 +28,7 @@ from . import paths
 log = logging.getLogger("klipper.footage")
 
 ROOT = paths.DATA / "footage"
-KINDS = {"gameplay": "Футаж под видео", "react": "Реакция (вебка)"}
+KINDS = {"gameplay": "Футаж под видео", "react": "Реакция (вебка)", "quiz_bg": "Фон для квизов"}
 W, H, FPS = 1080, 960, 30
 DUR = 45.0
 _lock = threading.Lock()

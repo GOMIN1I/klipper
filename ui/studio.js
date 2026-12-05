@@ -39,7 +39,7 @@
     qsa(".rail-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     qsa(".stage > .view").forEach((s) => s.classList.toggle("on", s.dataset.view === v));
     qs(".stage").scrollTop = 0;
-    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic, sfx: loadSfx, foot: loadFoot }[v];
+    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic, sfx: loadSfx, foot: loadFoot, quiz: () => window.KlipperQuiz && KlipperQuiz.open() }[v];
     if (fn) Promise.resolve().then(fn).catch((e) => { console.error(e); toast("Раздел не открылся. Перезапусти Клиппер, если повторится"); });
   }
   qsa(".rail-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
@@ -695,6 +695,7 @@
     App.onEvent = function (e) {
       try {
         railJob(e);
+        if (e.kind === "quiz") { if (window.KlipperQuiz) KlipperQuiz.onJob(e.job); return; }
         if (e.kind === "live") {
           st.live = e.sessions || [];
           qs("#railLive").classList.toggle("hidden", !st.live.some((s) => s.state === "recording"));
@@ -718,6 +719,13 @@
   function boot() {
     if (!window.App || !window.S || !window.api) { setTimeout(boot, 120); return; }
     hook();
+    const seg = document.getElementById("modeSeg");      // четвёртая вкладка рядом со «Стрим / Видео / Кино»
+    if (seg && !seg.querySelector("[data-quiz]")) {
+      const b = document.createElement("button");
+      b.dataset.quiz = "1"; b.innerHTML = '<i class="ti ti-help-hexagon"></i>Квизы: тесты, английский';
+      b.onclick = () => go("quiz");
+      seg.appendChild(b);
+    }
     go("home");
     call("lib_clips", { limit: 1 }).then((r) => { qs("#railLib").textContent = r.total || ""; });
     call("live_list").then((r) => { st.live = r.sessions || []; qs("#railLive").classList.toggle("hidden", !st.live.some((s) => s.state === "recording")); });
