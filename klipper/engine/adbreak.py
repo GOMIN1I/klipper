@@ -98,13 +98,13 @@ def insert(out: Path, cfg: dict, at: float) -> float:
     src = out.with_name(out.stem + ".noad.mp4")
     out.replace(src)
     sp = f"setpts=(PTS-STARTPTS)/{speed:.3f}," if speed > 1.001 else "setpts=PTS-STARTPTS,"
-    fc = (f"[0:v]split=3[v0][v1][v2];[v0]trim=0:{at:.3f},setpts=PTS-STARTPTS[a];"
+    fc = (f"[0:v]split=3[v0][v1][v2];[v0]trim=0:{at:.3f},setpts=PTS-STARTPTS,setsar=1[a];"
           f"[v1]trim={at:.3f}:{at + 0.05:.3f},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={d_ad + 0.1:.2f},"
           f"trim=0:{d_ad:.3f},{back}setsar=1[fz];"
           # баннер: альфа только по краям (скруглённые углы), сам он непрозрачный и без затухания
           f"[1:v]{sp}fps=30,scale={bw}:-2:flags=lanczos,format=rgba,trim=0:{d_ad:.3f}[ad];"
-          f"[fz][ad]overlay=x=max(0\\,min(W-w\\,W*{x:.3f}-w/2)):y=(H-h)*{y:.3f}:eof_action=repeat[fb];"
-          f"[v2]trim={at:.3f},setpts=PTS-STARTPTS[b];[a][fb][b]concat=n=3:v=1:a=0,format=yuv420p[v];"
+          f"[fz][ad]overlay=x=max(0\\,min(W-w\\,W*{x:.3f}-w/2)):y=(H-h)*{y:.3f}:eof_action=repeat,setsar=1[fb];"
+          f"[v2]trim={at:.3f},setpts=PTS-STARTPTS,setsar=1[b];[a][fb][b]concat=n=3:v=1:a=0,format=yuv420p[v];"
           f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[x0][x1];"
           f"[x0]atrim=0:{at:.3f},asetpts=PTS-STARTPTS,afade=t=out:st={max(0, at - 0.12):.2f}:d=0.12[aa];"
           f"[x1]atrim={at:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.15[ab];")

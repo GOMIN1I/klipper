@@ -59,3 +59,13 @@ def test_insert_pauses_clip_and_plays_ad_sound(tmp_path):
     from PIL import Image
     px = Image.open(png).convert("RGB").getpixel((270, 440))
     assert px[0] > 200 and px[1] < 60
+
+
+def test_insert_works_with_non_square_pixels(tmp_path):
+    clip, ad = tmp_path / "c.mp4", tmp_path / "ad.png"
+    subprocess.run([paths.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=540x960:r=30:d=14,setsar=2961/2960",
+                    "-f", "lavfi", "-i", "sine=f=300:d=14", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(clip)], check=True)
+    from PIL import Image
+    Image.new("RGB", (400, 200), (255, 0, 0)).save(ad)
+    cfg = {"on": True, "file": str(ad), "speed": 1.0, "size": 90, "y": 46, "volume": 100, "seconds": 3}
+    assert adbreak.insert(clip, cfg, 7.0) == pytest.approx(3.0, abs=0.15)
