@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import threading
+import re
+import urllib.request
 import time
 import zipfile
 from pathlib import Path
@@ -99,6 +101,15 @@ def _get(url: str, timeout=30) -> bytes:
 
 def _remote_version(rp: str) -> tuple[str, str]:
     raw = f"https://raw.githubusercontent.com/{rp}/main"
+    try:   # по точному коммиту: raw-кэш GitHub по ветке main держит старый VERSION до 5 минут
+        req = urllib.request.Request(f"https://api.github.com/repos/{rp}/commits/main",
+                                     headers={"User-Agent": "Klipper-updater", "Accept": "application/vnd.github.sha"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            sha = r.read().decode().strip()
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            raw = f"https://raw.githubusercontent.com/{rp}/{sha}"
+    except Exception:  # noqa: BLE001
+        pass
     v = _get(f"{raw}/VERSION?t={int(time.time())}").decode().strip()
     notes = ""
     try:
