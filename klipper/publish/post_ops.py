@@ -62,8 +62,9 @@ def _rnd(account_id: str, now: float) -> random.Random:
 
 
 def schedule_clips(clips: list[dict], account_ids: list[str], when="auto", caption: str | None = None,
-                   now: float | None = None) -> dict:
-    """То же, что schedule(), но с готовыми dict клипов (клип может ещё не лежать в истории)."""
+                   now: float | None = None, cfg_over: dict | None = None) -> dict:
+    """То же, что schedule(), но с готовыми dict клипов (клип может ещё не лежать в истории).
+    cfg_over — ритм на эту постановку поверх настроек аккаунта (per_day, windows, min_gap_min): так работают «Команды»."""
     now = now or time.time()
     planned, skipped = [], []
     for aid in account_ids:
@@ -75,7 +76,7 @@ def schedule_clips(clips: list[dict], account_ids: list[str], when="auto", capti
             skipped.append({"account_id": aid, "reason": f"{acc['platform_name']}: автопубликация пока не "
                                                          "поддерживается — загрузи вручную"})
             continue
-        cfg = acc["settings"]
+        cfg = {**acc["settings"], **(cfg_over or {})}
         todo = []
         for c in clips:
             if not c.get("file"):

@@ -54,3 +54,78 @@ def test_tiktok_dismiss_never_clicks_bare_cancel():
     for s in uploaders.SELECTORS["tiktok"]["dismiss"]:
         if "Отмена" in s or "Not now" in s:
             assert s.startswith("div[role=dialog]"), s
+
+
+def test_stream_source_drops_global_footage_so_webcam_stays():
+    o = library.autopilot_overrides({"category": "stream", "clips_per_run": 0})
+    assert o["v_split"] is False and o["v_clips"] == 15 and o["min_viral"] == 75
+    assert "v_split" not in library.autopilot_overrides({"category": "podcast"})
+
+
+def test_cam_on_left_middle_accepted_only_for_streams():
+    from klipper.engine import montage
+    cam = {"x": 0.0, "y": 0.42, "w": 0.21, "h": 0.21}      # вебка слева поверх чата, на середине высоты
+    assert not montage._cam_in_corner(cam)                  # подкаст/фильм: лицо сбоку — не вебка
+    assert montage._cam_in_corner(cam, stream=True)
+    assert not montage._cam_in_corner({"x": 0.4, "y": 0.4, "w": 0.2, "h": 0.2}, stream=True)
+
+
+def test_llm_picks_light_model_and_skips_heavy_one(monkeypatch):
+    from klipper.engine import llmtitle
+    sizes = {"gemma4:12b-mlx": 7_700_000_000, "gemma3:4b": 3_300_000_000, "nomic-embed-text:latest": 274_000_000}
+    assert llmtitle.pick_model(list(sizes), "", sizes) == "gemma3:4b"
+    monkeypatch.setattr(llmtitle, "_get", lambda p, timeout=1.5: {"models": [{"name": "gemma4:12b-mlx", "size": 7_700_000_000}]})
+    monkeypatch.setitem(llmtitle._state, "checked", 0.0)
+    assert llmtitle.model({}) == ""                         # 12b тяжелее лимита 5 ГБ — не используем
+    assert llmtitle.model({"llm_titles": False}) == ""
+
+
+def test_llm_screen_validation():
+    from klipper.engine import llmtitle
+    assert llmtitle.valid_screen("Братишкин про Яндекс Лавку")
+    assert not llmtitle.valid_screen("Смотрит: главное из разговора")
+    assert not llmtitle.valid_screen("Привет, пока Яндекс")
+    assert not llmtitle.valid_screen("Братишкин про Яндекс Лавку", avoid={"Братишкин про Яндекс Лавку"})
+
+
+def test_llm_repairs_banned_verbs(monkeypatch):
+    import json as _j
+    from klipper.engine import llmtitle
+
+    class R:
+        def __init__(self, s): self.s = s
+        def read(self): return self.s
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    out = _j.dumps({"message": {"content": _j.dumps({"screen": "Братишкин обсуждает Яндекс Лавку", "title": "Братишкин разбирает Лавку"})}})
+    monkeypatch.setattr(llmtitle, "model", lambda s=None: "gemma3:4b")
+    monkeypatch.setattr(llmtitle.urllib.request, "urlopen", lambda *a, **k: R(out.encode()))
+    words = [[i, i + 1, w, 0.9] for i, w in enumerate("вот это лавка и там всё очень дорого ну такое".split())]
+    r = llmtitle.suggest(words=words, source_title="x", who="Братишкин")
+    assert r["screen"] == "Братишкин про Яндекс Лавку"
+    assert "разбирает" not in r["title"]
+
+
+def test_hashtags_for_streamer_watching_presentation():
+    from klipper.engine import titles
+    st = titles.streamer("BRATISHKIN WATCHES: YANDEX PRESENTATION (YaC Live 2026)")
+    tags = titles.stream_hashtags(streamer=st, topics=["яндекс", "презентация", "алиса"], site="twitch",
+                                  source_title="BRATISHKIN WATCHES: YANDEX PRESENTATION")
+    assert tags == ["братишкин", "bratishkinoff", "twitch", "твич", "яндекс", "презентация", "алиса", "нарезки"]
+
+
+def test_hashtags_without_llm_use_source_title_topics():
+    from klipper.engine import titles
+    st = titles.streamer("Братишкин смотрит презентацию от Яндекса")
+    tags = titles.stream_hashtags(streamer=st, source_title="БРАТИШКИН СМОТРИТ: ПРЕЗЕНТАЦИЯ ОТ ЯНДЕКСА (YaC Live 2026)")
+    assert tags[:4] == ["братишкин", "bratishkinoff", "twitch", "твич"] and tags[-1] == "нарезки"
+    assert "яндекс" in tags and "презентация" in tags
+
+
+def test_game_stream_hashtags_keep_game_tags():
+    from klipper.engine import titles
+    st = titles.streamer("Братишкин")
+    g = titles.game("GTA 6 прохождение")
+    tags = titles.stream_hashtags(streamer=st, game_row=g, source_title="Братишкин в GTA 6")
+    assert "gta6" in tags and "гта6" in tags and tags[-1] == "нарезки"

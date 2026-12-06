@@ -39,7 +39,7 @@
     qsa(".rail-btn").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     qsa(".stage > .view").forEach((s) => s.classList.toggle("on", s.dataset.view === v));
     qs(".stage").scrollTop = 0;
-    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic, sfx: loadSfx, foot: loadFoot, quiz: () => window.KlipperQuiz && KlipperQuiz.open() }[v];
+    const fn = { home: renderHome, live: loadLive, lib: loadLib, src: loadSrc, pub: loadPub, style: renderStyle, music: loadMusic, sfx: loadSfx, foot: loadFoot, quiz: () => window.KlipperQuiz && KlipperQuiz.open(), cmd: () => window.KlipperCmd && KlipperCmd.open() }[v];
     if (fn) Promise.resolve().then(fn).catch((e) => { console.error(e); toast("Раздел не открылся. Перезапусти Клиппер, если повторится"); });
   }
   qsa(".rail-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
@@ -728,6 +728,7 @@
           }
           return;
         }
+        if (e.kind === "posts" && view === "cmd" && window.KlipperCmd) KlipperCmd.onPosts();
         if (e.kind === "posts" && view === "pub") { clearTimeout(hook.p); hook.p = setTimeout(loadPub, 400); return; }
         if (e.kind === "accounts" && view === "pub") { loadPub(); return; }
         if (e.kind === "sources" && view === "src") { loadSrc(); return; }

@@ -473,10 +473,20 @@ def _react_base(meta: dict, a0: float, b0: float, out: Path, s: dict, cam: dict,
 _CAM_CACHE: dict[str, dict | None] = {}
 
 
-def _cam_in_corner(cam: dict) -> bool:
-    """Настоящая вебка стримера стоит в углу кадра. Лицо посередине — это сам ролик (подкаст, интервью, фильм):
-    иначе клип дублировал лица — крупный кроп сверху и тот же кадр снизу."""
+_STREAM_SRC: set[str] = set()      # источники с категорией «стрим»: вебка там точно есть
+
+
+def mark_stream(path) -> None:
+    _STREAM_SRC.add(str(path))
+
+
+def _cam_in_corner(cam: dict, stream: bool = False) -> bool:
+    """Настоящая вебка стримера стоит у края кадра. Лицо посередине — это сам ролик (подкаст, интервью, фильм):
+    иначе клип дублировал лица — крупный кроп сверху и тот же кадр снизу. В записи стрима вебка бывает и сбоку
+    по центру высоты (поверх чата, как у Братишкина): там достаточно держаться левой или правой трети."""
     cx, cy = cam["x"] + cam["w"] / 2, cam["y"] + cam["h"] / 2
+    if stream:
+        return cx < 0.32 or cx > 0.68 or cy < 0.3 or cy > 0.7
     return (cx < 0.32 or cx > 0.68) and (cy < 0.38 or cy > 0.62)
 
 
@@ -496,7 +506,7 @@ def find_webcam(src: Path, a: float, b: float) -> dict | None:
         if cam is None:        # редкий случай: вебка только в этом отрезке
             local = [f for f in (media.frame_at(src, a + (b - a) * k / 6, 640) for k in range(1, 6)) if f is not None]
             cam = facecam.find_cam(local)
-        if cam and not _cam_in_corner(cam):
+        if cam and not _cam_in_corner(cam, str(src) in _STREAM_SRC):
             log.info("webcam rejected (not in corner): %s", cam)   # человек на общем плане подкаста — не вебка
             cam = None
         _CAM_CACHE[key] = cam
@@ -1120,6 +1130,8 @@ def make(meta: dict, tr, m: dict, s: dict, mode: str, out: Path, seed: int, ctx,
          preset_id: str | None = None, sig=None, words=None, hook: dict | None = None) -> dict:
     """Клип через монтаж. -> info для produce(): edit, montage-метаданные, words."""
     from . import dopamine, transcribe, uniq as uqm
+    if category == "stream":
+        mark_stream(meta["path"])
     preset_id = preset_id or preset_for(category, s)
     f0, f1 = frac
     mid = f0 + (f1 - f0) * 0.55

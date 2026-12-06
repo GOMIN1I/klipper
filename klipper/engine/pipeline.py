@@ -7,6 +7,7 @@ import datetime as dt
 import hashlib
 import logging
 import random
+import re
 import shutil
 from pathlib import Path
 
@@ -317,6 +318,23 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
         t = sc
     talk = _is_talk(meta, words, category, job)
     sp = naming.speaker_of(meta, s) if talk else None
+    if not t and category in ("stream", "game") and not talk and titles.game(meta.get("title", ""), speech) is None:
+        # стример разговаривает / смотрит что-то, игры нет: шаблоны дают обрывки речи — называем по смыслу (локальная модель)
+        from . import llmtitle
+        st0 = titles.streamer(meta.get("title", ""), up)
+        who0 = st0[0] if st0 else (up if up and len(up) < 25 else "")
+        r = llmtitle.suggest(words=words, source_title=meta.get("title", ""), who=who0, settings=s, avoid=used)
+        if r:
+            em = titles.EMOJI[titles.mood_of(words) or "laugh"][0]
+            acc = len(who0.split()) if who0 and r["screen"].startswith(who0) else 0
+            if used is not None:
+                used.add(r["screen"])
+            site0 = "kick" if "kick" in f"{meta.get('webpage_url', '')} {job.get('source', '')}".lower() else "twitch"
+            tags0 = titles.stream_hashtags(streamer=st0, who=who0, topics=r.get("tags"), site=site0,
+                                           source_title=meta.get("title", ""))
+            return {"text": r["screen"], "accent_words": acc, "hashtags": ["#" + x for x in tags0],
+                    "post_title": f"{r['title']}".strip() if re.search(
+                "[\U0001F000-\U0001FFFF\u2600-\u27BF]", r["title"]) else f"{r['title']} {em}", "tags": []}
     if not t and talk:        # подкаст/интервью/разговор: «Отар про Канье Уэста и Моргенштерна»
         post = naming.talk_title(words=words, meta=meta, settings=s, avoid=used) or {}
         t = post.get("text", "")
@@ -401,6 +419,11 @@ def produce(meta, an, moments, s, mode, folder: Path, job, ctx, rated=False, ext
         seed = random.randrange(1 << 30)
         if montage.enabled(s) and not job.get("no_montage"):
             hk = _screen_hook(s, pm, m, words, meta, job, category, used_hooks)
+            if hk and hk.get("hashtags"):                    # набор тегов целиком: стример, площадка, темы, «нарезки»
+                pm["hashtags"] = list(hk["hashtags"])
+                if pm.get("description"):
+                    pm["description"] = re.sub(r"(\n\n)(?:#\S+\s?)+$", lambda mm: mm.group(1) + " ".join(pm["hashtags"]),
+                                               pm["description"].rstrip())
             if hk and hk.get("post_title"):                  # для публикации: «Отар Кушанашвили про …» + теги людей
                 pm["title"] = hk["post_title"]
                 new = [("#" + x) for x in hk.get("tags", []) if x and ("#" + x) not in (pm.get("hashtags") or [])]

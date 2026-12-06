@@ -19,7 +19,7 @@ log = logging.getLogger("klipper.library")
 
 KINDS = {"streamer": "Стример", "channel": "Канал", "series": "Сериал", "film": "Фильм", "files": "Файлы", "quiz": "Квизы"}
 SOURCE_DEFAULTS = {"preset_id": "", "category": "", "watch": False, "live_auto": False, "autopilot": False, "accounts": [],
-                   "clips_per_run": 0, "note": "", "color": "", "seen": [], "check_every_min": 20, "last_check": 0}
+                   "clips_per_run": 0, "min_viral": 0, "note": "", "color": "", "seen": [], "check_every_min": 20, "last_check": 0}
 
 _ready = False
 _lock = threading.Lock()
@@ -399,6 +399,17 @@ AUTOPILOT_CLIPS = 15           # столько клипов с видео, ес
 AUTOPILOT_MIN_VIDEO_MIN = 8    # ролики короче (шортсы, анонсы) не режем
 
 
+def autopilot_overrides(st: dict) -> dict:
+    """Настройки задания автопилота поверх общих. Стрим с вебкой (категория «Стрим») режется «вебка сверху, игра
+    снизу»; общий футаж снизу (v_split, Subway Surfers) нужен подкастам и закрывал бы вебку."""
+    o = {**AUTOPILOT_RULES, "v_clips": int(st.get("clips_per_run") or AUTOPILOT_CLIPS)}
+    if int(st.get("min_viral") or 0) > 0:
+        o["min_viral"] = int(st["min_viral"])
+    if (st.get("category") or "") == "stream":
+        o["v_split"] = False
+    return o
+
+
 def autopilot_pick(items: list[dict], seen: list[str], first_run: bool, min_video_min: float = AUTOPILOT_MIN_VIDEO_MIN,
                    already_cut=lambda url: False) -> tuple[list[dict], list[str]]:
     """Какие видео из списка канала (новые сверху) резать и что пометить просмотренным.
@@ -467,8 +478,7 @@ def autopilot_tick() -> None:
         for it in todo:
             log.info("autopilot: новое видео %s", it["url"])
             pending.setdefault(it["url"], 0)
-            extra = {"source_id": s["id"],
-                     "overrides": {**AUTOPILOT_RULES, "v_clips": int(st.get("clips_per_run") or AUTOPILOT_CLIPS)}}
+            extra = {"source_id": s["id"], "overrides": autopilot_overrides(st)}
             run.start(it["url"], "video", True, None, auto=True, extra=extra)
         st["pending"] = pending
         st["seen"] = seen[-200:]

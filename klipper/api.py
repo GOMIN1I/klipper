@@ -750,6 +750,27 @@ class Api:
               "remove": publish.remove_post}.get(action)
         return fn(pid) if fn else {"error": "неизвестное действие"}
 
+    # --- команды: фразы с выпадающими списками (без ИИ) ---------------------------------------------------
+    @safe
+    def cmd_catalog(self):
+        from . import commands
+        return commands.catalog()
+
+    @safe
+    def cmd_preview(self, cmd, params=None):
+        from . import commands
+        return commands.preview(cmd, params or {})
+
+    @safe
+    def cmd_run(self, cmd, params=None):
+        from . import commands
+        return commands.run(cmd, params or {})
+
+    @safe
+    def cmd_undo(self, run_id):
+        from . import commands
+        return commands.undo(run_id)
+
     # --- монтаж по пресетам и таймлайн ----------------------------------------------------------------
     @safe
     def montage_presets(self):

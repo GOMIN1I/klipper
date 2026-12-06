@@ -18,7 +18,7 @@ import re
 # (как писать в названии, хэштеги, регулярка по названию/нику/ссылке). Ник ищется только в метаданных,
 # не в речи: «строго», «кореш» — обычные слова.
 STREAMERS: list[tuple[str, list[str], str]] = [
-    ("Братишкин", ["братишкин", "bratishkin"], r"братишкин|bratishkin"),
+    ("Братишкин", ["братишкин", "bratishkinoff"], r"братишкин|bratishkin"),
     ("Бустер", ["бустер", "buster"], r"бустер|\bbuster"),
     ("Зубарев", ["зубарев", "zubarefff"], r"зубарев|zubarev|zubarefff"),
     ("T2x2", ["t2x2", "т2х2"], r"t2x2|т2х2"),
@@ -177,6 +177,57 @@ def tagify(name: str) -> str:
     return t if 2 <= len(t) <= 28 else ""
 
 
+# Слова из заголовка источника → тема-хэштег (начальная форма). Заголовки бывают и на английском (YouTube отдаёт
+# название на языке интерфейса), поэтому ключи двуязычные.
+TOPIC_MAP = {
+    "yandex": "яндекс", "яндекс": "яндекс", "яндекса": "яндекс", "яндексе": "яндекс", "яндексу": "яндекс",
+    "presentation": "презентация", "презентация": "презентация", "презентацию": "презентация", "презентации": "презентация",
+    "trailer": "трейлер", "трейлер": "трейлер", "teaser": "тизер", "тизер": "тизер", "review": "обзор", "обзор": "обзор",
+    "podcast": "подкаст", "подкаст": "подкаст", "interview": "интервью", "интервью": "интервью",
+    "drama": "драма", "драма": "драма", "драму": "драма", "drama": "драма", "news": "новости", "новости": "новости",
+    "alice": "алиса", "алиса": "алиса", "алису": "алиса", "алисой": "алиса", "iphone": "iphone", "apple": "apple",
+    "sber": "сбер", "сбер": "сбер", "сбера": "сбер", "tinkoff": "тинькофф", "тинькофф": "тинькофф",
+    "furry": "фурри", "фурри": "фурри", "horror": "хоррор", "хоррор": "хоррор", "хорроры": "хоррор",
+    "easter": "пасхалки", "пасхалки": "пасхалки", "пасхалок": "пасхалки", "glitch": "глитч", "bug": "баги", "баги": "баги",
+    "багов": "баги", "баг": "баги", "update": "обновление", "патч": "патч", "patch": "патч",
+}
+_TOPIC_STOP = set("смотрит смотрим смотрю watches watching watch реакция reaction братишкин bratishkin bratishkinoff от про "
+                  "на в и с по the of a to for with его ее это все весь live лайв yac stream стрим".split())
+
+
+def clean_tag(w: str) -> str:
+    w = re.sub(r"[^\wа-яё]+", "", (w or "").lower().replace("ё", "е").replace("#", ""))
+    return w if 3 <= len(w) <= 24 and not w.isdigit() else ""
+
+
+def topic_tags(source_title: str, n: int = 3) -> list[str]:
+    """Темы видео из его заголовка: «Братишкин смотрит презентацию от Яндекса» → [яндекс, презентация]."""
+    out: list[str] = []
+    for tok in re.findall(r"[A-Za-zА-Яа-яЁё0-9]+", source_title or ""):
+        low = tok.lower().replace("ё", "е")
+        tag = TOPIC_MAP.get(low)
+        if tag and tag not in out:
+            out.append(tag)
+    return out[:n]
+
+
+def stream_hashtags(*, streamer, who: str = "", game_row=None, topics: list[str] | None = None, site: str = "",
+                    source_title: str = "") -> list[str]:
+    """Набор для стрима: стример (рус + ник), площадка, темы, «нарезки». Пример:
+    #братишкин #bratishkinoff #twitch #твич #яндекс #презентация #нарезки"""
+    tags: list[str] = list(streamer[1]) if streamer else ([clean_tag(who)] if clean_tag(who) else [])
+    tags += ["kick", "кик"] if site == "kick" else ["twitch", "твич"]
+    if game_row:
+        tags += list(game_row[1])
+    for x in list(topics or []) + topic_tags(source_title):
+        x = clean_tag(x)
+        if x and x not in tags and len(tags) < 8:
+            tags.append(x)
+    tags = [x for x in tags if x][:7]
+    tags.append("нарезки")
+    return tags
+
+
 def mood_of(words: list[list], why: str = "") -> str:
     txt = " ".join(str(w[2]) for w in words).lower() + " " + (why or "").lower()
     if re.search(r"смех|laugh|ха-?ха|ахах|ржу|ору|угар", txt):
@@ -243,8 +294,7 @@ def build(*, phrase: str, words: list[list], source_title: str, site: str, categ
         who = st[0] if st else (uploader.strip() if uploader and len(uploader) < 25 else "")
         base = phrase or nice_case(re.sub(r"[.…!]+$", "", clean_title(source_title)))
         title = f"{base} {em}" + (f" | {who}" if who and who.lower() not in base.lower() else "")
-        tags = (g[1] if g else []) + (st[1] if st else ([tagify(who)] if tagify(who) else [])) + \
-            ["kick" if site == "kick" else "twitch", "нарезка", "стрим", "shorts"]
+        tags = stream_hashtags(streamer=st, who=who, game_row=g, site=site, source_title=source_title)
         ctx = " · ".join(x for x in [f"Стример: {who}" if who else "", f"Игра: {g[0]}" if g else ""] if x)
     elif category == "podcast":
         who = st[0] if st else (uploader if uploader and len(uploader) < 30 else "")

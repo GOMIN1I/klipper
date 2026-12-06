@@ -1,0 +1,102 @@
+/* Команды: фраза с выпадающими словами. Палитра и движение — из studio.css (графит, розовый акцент, янтарь для оценки). */
+
+/* --- выбор команды ------------------------------------------------------------------------------ */
+.cmd-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.cmd-tab { height: auto; min-height: 66px; align-items: flex-start; justify-content: flex-start; text-align: left; gap: 11px;
+  padding: 12px; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: var(--text); white-space: normal;
+  transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+.cmd-tab:hover { background: var(--soft); border-color: var(--line2); }
+.cmd-tab.on { border-color: var(--accent); background: linear-gradient(160deg, var(--accent-bg), transparent 75%), var(--card); }
+.cmd-tab:focus-visible, select.tok:focus-visible, input.tok:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cmd-ico { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--soft); color: var(--text2);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 19px;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
+.cmd-ico.sm { width: 30px; height: 30px; font-size: 17px; border-radius: 9px; }
+.cmd-tab.on .cmd-ico { background: var(--accent-strong); color: #fff; }
+.cmd-tt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cmd-tt b { font-size: 14px; font-weight: 600; white-space: normal; line-height: 1.25; }
+.cmd-tt small { font-size: 12px; line-height: 1.35; color: var(--muted); font-weight: 400; white-space: normal; }
+
+/* --- карточки ------------------------------------------------------------------------------------ */
+.cmd-main { display: flex; flex-direction: column; gap: 14px; }
+.cmd-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px 22px; box-shadow: var(--sh-2); }
+.cmd-label { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--muted); font-weight: 600; }
+.cmd-label i { font-size: 16px; color: var(--accent); }
+
+/* --- фраза с «жетонами» ---------------------------------------------------------------------------- */
+.cmd-sentence { margin: 8px 0 0; font-size: 21px; line-height: 2.3; font-weight: 500; letter-spacing: -.005em; color: var(--text); }
+.tokw { display: inline-grid; vertical-align: baseline; margin: 0 1px; }
+.tok-size, .tokw .tok { grid-area: 1 / 1; font: inherit; font-size: 20px; font-weight: 600; line-height: 1.45; white-space: pre;
+  padding: 1px 36px 1px 14px; border-radius: 11px; }
+/* невидимая копия задаёт ширину жетона; запас 4px справа — чтобы последняя буква не обрезалась */
+.tok-size { visibility: hidden; pointer-events: none; border: 1px solid transparent; padding-right: 40px; }
+.tokw .tok { width: 0; min-width: 100%; height: auto; cursor: pointer; color: var(--accent-fg); border: 1px solid transparent;
+  background-color: var(--accent-bg); transition: background-color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out); }
+select.tok { appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-position: right 12px center; background-size: 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23ff7a9c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.tokw .tok:hover { border-color: var(--accent); background-color: rgba(255, 61, 113, .2); }
+.tokw .tok:focus { border-color: var(--accent); }
+.tokw .tok option { color: var(--text); background: var(--card); font-weight: 400; font-size: 14px; }
+.tokw.link .tok { padding-right: 14px; cursor: text; }
+.tokw.link .tok-size { padding-right: 18px; min-width: 250px; }
+.tokw.link .tok::placeholder { color: var(--accent-fg); opacity: .55; font-weight: 500; }
+.tok-paste { height: 32px; width: 32px; padding: 0; border-radius: 10px; margin-left: 4px; vertical-align: middle; color: var(--text2); }
+
+/* --- предпросмотр -------------------------------------------------------------------------------- */
+.cmd-out { transition: opacity var(--t-fast) var(--ease-out); min-height: 150px; }
+.cmd-out.busy { opacity: .55; }
+.cmd-head { font-size: 19px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 14px; }
+.cmd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.cmd-stats > div { background: var(--soft); border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; }
+.cmd-stats small { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.cmd-stats b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cmd-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cmd-row-h { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+.cmd-row-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-row-h em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent-fg); background: var(--accent-bg);
+  border-radius: 10px; padding: 1px 9px; font-variant-numeric: tabular-nums; }
+.p-src { background: var(--soft); color: var(--text2); box-shadow: inset 0 0 0 1px var(--line2); }
+.cmd-note { margin: 6px 0 0 31px; font-size: 13px; color: var(--text2); line-height: 1.45; }
+.dbars { display: flex; gap: 4px; align-items: flex-end; overflow-x: auto; padding: 10px 2px 4px 31px; }
+.dbar { flex: none; width: 62px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.dbar b { font-size: 12px; font-weight: 600; color: var(--text2); font-variant-numeric: tabular-nums; }
+.dbar i { display: block; width: 26px; border-radius: 6px 6px 3px 3px; transform-origin: bottom;
+  background: linear-gradient(180deg, var(--accent), var(--accent-strong)); animation: bar-in var(--duration-medium) var(--ease-out) both; }
+.dbar span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62px; }
+@keyframes bar-in { from { transform: scaleY(.1); opacity: 0; } }
+.cmd-samples { display: flex; gap: 8px; overflow-x: auto; margin-top: 16px; padding-bottom: 4px; }
+.cmd-sm { flex: none; position: relative; width: 52px; height: 92px; border-radius: 8px; overflow: hidden; background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.cmd-sm img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cmd-sm span { position: absolute; left: 3px; bottom: 3px; font-size: 11px; font-weight: 700; color: var(--score);
+  background: rgba(10, 11, 14, .72); border-radius: 5px; padding: 0 5px; font-variant-numeric: tabular-nums; }
+.cmd-warn { display: flex; gap: 9px; align-items: flex-start; margin-top: 14px; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45;
+  color: #f4cf86; background: rgba(244, 183, 64, .09); border: 1px solid rgba(244, 183, 64, .28); }
+.cmd-warn i { font-size: 17px; flex: none; margin-top: 1px; }
+.cmd-actions { display: flex; align-items: center; gap: 10px; margin-top: 20px; }
+button.primary.big { height: 44px; padding: 0 22px; font-size: 15px; border-radius: 12px; gap: 9px; box-shadow: 0 6px 18px rgba(223, 35, 88, .28); }
+button.primary.big i { font-size: 19px; }
+button.primary.big.danger { background: #b9372e; border-color: #b9372e; box-shadow: 0 6px 18px rgba(185, 55, 46, .28); }
+button.primary.big.danger:hover { background: #a02b24; border-color: #a02b24; }
+.cmd-done { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; padding: 12px 14px; border-radius: 12px;
+  background: rgba(89, 201, 140, .09); border: 1px solid rgba(89, 201, 140, .3); animation: view-in var(--t-med) var(--ease-out); }
+.cmd-done > i { font-size: 24px; color: var(--pub); flex: none; }
+.cmd-done b { font-size: 15px; }
+.cmd-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 120px;
+  text-align: center; color: var(--text2); font-size: 14px; max-width: 52ch; margin: 0 auto; }
+.cmd-empty > i { font-size: 30px; color: var(--muted); }
+.cmd-empty .spin { animation: cmd-spin 1s linear infinite; }
+@keyframes cmd-spin { to { transform: rotate(360deg); } }
+
+/* --- история ---------------------------------------------------------------------------------------- */
+.cmd-hist { margin-top: 18px; }
+.cmd-h { display: grid; grid-template-columns: 30px 1fr auto 106px; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.cmd-h:first-of-type { border-top: 0; }
+.cmd-h-t { min-width: 0; }
+.cmd-h-t b { font-size: 14px; font-weight: 600; }
+.cmd-h-t small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.cmd-h time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cmd-h.undone { opacity: .5; }
+
+@media (prefers-reduced-motion: reduce) { .dbar i, .cmd-done, .cmd-empty .spin { animation: none; } .cmd-tab, .tokw .tok, .cmd-out { transition: none; } }
