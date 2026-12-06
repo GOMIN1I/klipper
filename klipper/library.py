@@ -19,7 +19,7 @@ log = logging.getLogger("klipper.library")
 
 KINDS = {"streamer": "Стример", "channel": "Канал", "series": "Сериал", "film": "Фильм", "files": "Файлы", "quiz": "Квизы"}
 SOURCE_DEFAULTS = {"preset_id": "", "category": "", "watch": False, "live_auto": False, "autopilot": False, "accounts": [],
-                   "clips_per_run": 0, "note": "", "color": "", "seen": [], "check_every_min": 60, "last_check": 0}
+                   "clips_per_run": 0, "note": "", "color": "", "seen": [], "check_every_min": 20, "last_check": 0}
 
 _ready = False
 _lock = threading.Lock()
@@ -393,6 +393,36 @@ def preset_for(source_id: str | None) -> str:
     return (s or {}).get("settings", {}).get("preset_id", "") if s else ""
 
 
+# Правила автопилота: так нарезается каждое новое видео канала (поверх обычных настроек).
+AUTOPILOT_RULES = {"v_min_length": 40, "v_length": 55, "min_viral": 75}
+AUTOPILOT_CLIPS = 15           # столько клипов с видео, если у источника не задано своё число
+AUTOPILOT_MIN_VIDEO_MIN = 8    # ролики короче (шортсы, анонсы) не режем
+
+
+def autopilot_pick(items: list[dict], seen: list[str], first_run: bool, min_video_min: float = AUTOPILOT_MIN_VIDEO_MIN,
+                   already_cut=lambda url: False) -> tuple[list[dict], list[str]]:
+    """Какие видео из списка канала (новые сверху) резать и что пометить просмотренным.
+    Возвращает (очередь от старого к новому, обновлённый seen). Прямые эфиры и премьеры не трогаем, пока не закончатся."""
+    seen = list(seen)
+    todo: list[dict] = []
+    for it in reversed(items):
+        url = it["url"]
+        if not url or url in seen:
+            continue
+        if it.get("live"):
+            continue                                       # вернёмся, когда эфир станет обычным видео
+        seen.append(url)
+        if first_run:
+            continue                                       # при включении не режем весь архив — только то, что выйдет дальше
+        dur = it.get("duration")
+        if dur and dur < min_video_min * 60:
+            continue
+        if already_cut(url):
+            continue
+        todo.append(it)
+    return todo, seen
+
+
 def autopilot_tick() -> None:
     """Раз в несколько минут: каналы с автопилотом — новые видео сразу в очередь нарезки."""
     from . import jobs
@@ -402,26 +432,45 @@ def autopilot_tick() -> None:
     for r in store().q("SELECT * FROM sources WHERE kind='channel'"):
         s = _row(r)
         st = s["settings"]
-        if not st.get("autopilot") or now - (st.get("last_check") or 0) < max(10, st.get("check_every_min", 60)) * 60:
+        if not st.get("autopilot") or now - (st.get("last_check") or 0) < max(5, st.get("check_every_min", 20)) * 60:
             continue
         st["last_check"] = now
+        feed = st.get("feed_url") or ""
+        items: list[dict] = []
         try:
-            items = sources.playlist(s["url"])[:5]
-        except Exception:  # noqa: BLE001
-            log.info("autopilot: %s недоступен", s["url"])
-            items = []
+            if not feed:
+                feed = st["feed_url"] = sources.feed_url(s["url"], store().settings())
+            items = sources.playlist(feed, store().settings(), limit=10)
+            st["last_error"] = "" if items else "Список видео канала пуст"
+        except Exception as e:  # noqa: BLE001
+            log.warning("autopilot: %s недоступен: %s", s["url"], e)
+            st["last_error"] = f"Канал недоступен: {e}"[:200]
         seen = list(st.get("seen") or [])
-        first_run = not seen
-        for it in items:
-            if it["url"] in seen:
-                continue
-            seen.append(it["url"])
-            if first_run:
-                continue          # при включении не режем весь архив — только то, что выйдет дальше
-            extra = {"source_id": s["id"]}
-            if st.get("clips_per_run"):
-                extra["overrides"] = {"v_clips": int(st["clips_per_run"])}
-            jobs.runner().start(it["url"], "video", True, None, auto=True, extra=extra)
+        first_run = not seen and bool(items)
+
+        def already_cut(url: str) -> bool:
+            try:
+                return bool(store().cuts_of_source(sources.source_key(url)))
+            except Exception:  # noqa: BLE001
+                return False
+        todo, seen = autopilot_pick(items, seen, first_run, float(st.get("min_video_min") or AUTOPILOT_MIN_VIDEO_MIN),
+                                    already_cut)
+        # очередь нарезки живёт в памяти: если программу закрыли до нарезки, видео не должно потеряться
+        pending = dict(st.get("pending") or {})
+        run = jobs.runner()
+        for url in list(pending):
+            if already_cut(url) or pending[url] >= 3:
+                pending.pop(url)
+            elif not run.has(url):
+                pending[url] += 1
+                todo.insert(0, {"url": url})
+        for it in todo:
+            log.info("autopilot: новое видео %s", it["url"])
+            pending.setdefault(it["url"], 0)
+            extra = {"source_id": s["id"],
+                     "overrides": {**AUTOPILOT_RULES, "v_clips": int(st.get("clips_per_run") or AUTOPILOT_CLIPS)}}
+            run.start(it["url"], "video", True, None, auto=True, extra=extra)
+        st["pending"] = pending
         st["seen"] = seen[-200:]
         store().q("UPDATE sources SET settings=? WHERE id=?", json.dumps(st, ensure_ascii=False), s["id"])
     events.emit("sources")

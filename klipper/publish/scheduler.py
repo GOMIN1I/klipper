@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -47,9 +50,36 @@ def _recover() -> None:
         post_changed(r["id"], r["clip_file"])
 
 
+_awake_proc: subprocess.Popen | None = None
+
+
+def _keep_awake() -> None:
+    """Пока есть запланированные посты или идёт нарезка, Mac не должен засыпать: публикует сама программа
+    в назначенное время, а спящий компьютер пропустит слоты. caffeinate -i держит систему бодрой без экрана."""
+    global _awake_proc
+    if sys.platform != "darwin":
+        return
+    try:
+        need = bool(q("SELECT 1 FROM posts WHERE status IN ('planned','rendering','uploading') LIMIT 1"))
+        if not need:
+            from .. import jobs
+            r = jobs.runner()
+            need = bool(r.current or r.items)
+        alive = _awake_proc is not None and _awake_proc.poll() is None
+        if need and not alive:
+            _awake_proc = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif not need and alive:
+            _awake_proc.terminate()
+            _awake_proc = None
+    except Exception:  # noqa: BLE001
+        log.debug("keep awake", exc_info=True)
+
+
 def _loop() -> None:
     while True:
         try:
+            _keep_awake()
             while run_due_once():
                 pass
         except Exception:  # noqa: BLE001

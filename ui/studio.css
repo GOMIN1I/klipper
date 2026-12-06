@@ -367,3 +367,10 @@ button, .cc-thumb { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 1100px) { .qz-body { grid-template-columns: 1fr; } .qz-side { position: static; max-width: 360px; } .qz-secs { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .qz-job .qz-jic i { animation: none; } }
 .qz-q > input, .qz-f > input[type=text], .qz-f > input[type=number] { flex: none; }
+
+.srcpick { display: flex; flex-direction: column; gap: 4px; }
+.sp-list { max-height: 220px; overflow: auto; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 8px; padding: 4px; }
+.acc-set .sp-it { flex-direction: row; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; color: var(--text); }
+.sp-it:hover { background: rgba(255,255,255,.06); }
+.sp-it small { margin-left: auto; color: var(--text2); }
+.sp-it input { width: auto; height: auto; }

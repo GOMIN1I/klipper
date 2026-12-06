@@ -601,7 +601,12 @@
         <label class="full">Окна публикации<input type="text" data-as="windows" value="${esc((s.windows || []).join(", "))}" placeholder="11:00-14:00, 18:00-23:30"></label>
         <label>Уникализация копии<select data-as="uniq">${["off", "light", "medium", "hard"].map((k) => `<option value="${k}" ${s.uniq === k ? "selected" : ""}>${{ off: "Выключена", light: "Мягкая", medium: "Средняя", hard: "Жёсткая" }[k]}</option>`).join("")}</select></label>
         <label>Оценка не ниже<input type="number" min="0" max="100" data-as="min_score" value="${s.min_score ?? 0}"></label>
-        <label class="full">Какие источники публиковать<select data-as="source_ids" multiple size="${Math.min(5, Math.max(2, st.sources.length))}">${st.sources.map((x) => `<option value="${x.id}" ${(s.source_ids || []).includes(x.id) ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="lbl">Ничего не выбрано — все источники</span></label>
+        <div class="full srcpick" data-aid="${a.id}"><span>Какие источники публиковать</span>
+          ${st.sources.length ? `<div class="row" style="gap:6px;margin:4px 0"><input type="text" class="sp-q" placeholder="Найти: братишкин…" aria-label="Поиск источника" style="flex:1">
+            <button class="small" data-sp="match" title="Отметить всё, что найдено поиском">Отметить найденное</button><button class="small" data-sp="all">Все</button><button class="small" data-sp="none">Сбросить</button></div>
+          <div class="sp-list">${st.sources.map((x) => `<label class="sp-it" data-n="${esc((x.name || "").toLowerCase())}"><input type="checkbox" value="${x.id}" ${(s.source_ids || []).includes(x.id) ? "checked" : ""}><span>${esc(x.name)}</span><small>${esc(x.kind_name || "")}${x.clips ? " · " + x.clips + " клипов" : ""}</small></label>`).join("")}</div>`
+          : `<div class="lbl">Источников пока нет: они появятся после первой нарезки.</div>`}
+          <span class="lbl sp-hint"></span></div>
         <label class="full">Шаблон подписи<textarea data-as="caption_tpl" style="min-height:60px">${esc(s.caption_tpl || "")}</textarea><span class="lbl">{title} {description} {hashtags} {hook}</span></label>
         <label class="full">Свои хэштеги<input type="text" data-as="extra_tags" value="${esc(s.extra_tags || "")}" placeholder="#нарезки #стрим"></label>
         <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-as="skip_mat" ${s.skip_mat ? "checked" : ""}>Пропускать клипы с матом</label>
@@ -619,6 +624,24 @@
       if (act === "check") { const r = await call("acc_check", aid); toast(r.status === "ok" ? "Вход в порядке" : "Нужно войти заново"); loadPub(); }
       if (act === "del" && await ask("Удалить аккаунт из Клиппера?", "Запланированные публикации в него отменятся, вход в браузере придётся делать заново. Сам аккаунт в соцсети не пострадает.", "Удалить аккаунт", "Отмена")) { await call("acc_remove", aid); loadPub(); }
     });
+    const sp = qs(".srcpick", row);
+    if (sp) {
+      const boxes = () => qsa(".sp-it input", sp);
+      const hint = () => { const n = boxes().filter((b) => b.checked).length; qs(".sp-hint", sp).textContent = n ? `Выбрано источников: ${n}` : "Ничего не выбрано — публикуются все источники"; };
+      const save = async () => { const r = await call("acc_update", aid, { settings: { source_ids: boxes().filter((b) => b.checked).map((b) => b.value) } }); if (!r.error) toast("Сохранено"); hint(); };
+      const vis = () => qsa(".sp-it", sp).filter((l) => l.style.display !== "none");
+      const q = qs(".sp-q", sp);
+      if (q) q.oninput = () => { const v = q.value.trim().toLowerCase(); qsa(".sp-it", sp).forEach((l) => l.style.display = !v || l.dataset.n.includes(v) ? "" : "none"); };
+      boxes().forEach((b) => b.onchange = save);
+      qsa("[data-sp]", sp).forEach((b) => b.onclick = () => {
+        const m = b.dataset.sp;
+        if (m === "none") boxes().forEach((x) => x.checked = false);
+        if (m === "all") boxes().forEach((x) => x.checked = true);
+        if (m === "match") vis().forEach((l) => qs("input", l).checked = true);
+        save();
+      });
+      hint();
+    }
     qsa("[data-as]", row).forEach((i) => i.onchange = async () => {
       const k = i.dataset.as; let v;
       if (i.type === "checkbox") v = i.checked;

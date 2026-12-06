@@ -136,14 +136,14 @@ def friendly(e: Exception) -> str:
     return "Не получилось скачать видео: " + re.sub(r"\x1b\[[0-9;]*m", "", t).replace("ERROR: ", "")[:200]
 
 
-def info(url: str, s: dict | None = None) -> dict:
+def info(url: str, s: dict | None = None, **opts) -> dict:
     import yt_dlp
-    with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True, extract_flat="in_playlist")) as y:
+    with yt_dlp.YoutubeDL(_ydl_opts(s, skip_download=True, extract_flat="in_playlist", **opts)) as y:
         return y.extract_info(url, download=False)
 
 
-def playlist(url: str, s: dict | None = None) -> list[dict]:
-    d = info(url, s)
+def playlist(url: str, s: dict | None = None, limit: int | None = None) -> list[dict]:
+    d = info(url, s, **({"playlistend": int(limit)} if limit else {}))
     out = []
     for e in d.get("entries") or []:
         if not e:
@@ -151,8 +151,28 @@ def playlist(url: str, s: dict | None = None) -> list[dict]:
         u = e.get("url") or e.get("webpage_url") or ""
         if u and not u.startswith("http"):
             u = f"https://www.youtube.com/watch?v={e.get('id')}"
-        out.append({"url": u, "title": e.get("title") or u, "duration": e.get("duration")})
-    return out
+        out.append({"url": u, "title": e.get("title") or u, "duration": e.get("duration"),
+                    "live": (e.get("live_status") or "") in ("is_live", "is_upcoming")})
+    return out[:limit] if limit else out
+
+
+_YT_CHANNEL = re.compile(r"youtube\.com/(@[\w.-]+|channel/[\w-]+|c/[\w-]+|user/[\w-]+)(?:/(\w+))?/?(?:[?#].*)?$", re.I)
+
+
+def feed_url(url: str, s: dict | None = None) -> str:
+    """Список видео канала. Дали ссылку на канал — берём вкладку «Видео»; дали ссылку на одно видео (так источник
+    часто создаётся после первой нарезки) — находим канал этого видео. Не YouTube — как есть."""
+    u = (url or "").strip()
+    m = _YT_CHANNEL.search(u)
+    if m:
+        return f"https://www.youtube.com/{m.group(1)}/videos"
+    if "youtube.com" in u or "youtu.be" in u:
+        d = info(u, s, playlistend=1)
+        ch = d.get("channel_url") or d.get("uploader_url") or ""
+        m = _YT_CHANNEL.search(ch)
+        if m:
+            return f"https://www.youtube.com/{m.group(1)}/videos"
+    return u
 
 
 _TC = re.compile(r"^[\s>\-–—•▶►●*]*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-–—:.)]*\s*(.*)$")

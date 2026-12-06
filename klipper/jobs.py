@@ -104,6 +104,11 @@ class Runner:
         self.wake.set()
         return {"queued": True} if busy else {"ok": True}
 
+    def has(self, source: str) -> bool:
+        """Эта ссылка сейчас режется или стоит в очереди."""
+        with self.lock:
+            return any(j.get("source") == source for j in [*self.items, *([self.current] if self.current else [])])
+
     def stop(self):
         with self.lock:
             self.items.clear()

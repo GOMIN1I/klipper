@@ -62,7 +62,9 @@ SELECTORS: dict[str, dict] = {
                     "div[contenteditable=true]"],
         "uploaded": ["text=/Загружено|Uploaded/", "[data-e2e='upload_status_container'] :text-matches('Загружено|Uploaded')"],
         "uploading": ["text=/Загрузка\\s*\\d+%|Uploading\\s*\\d+%/", "[role=progressbar]"],
-        "dismiss": ["button:has-text('Понятно')", "button:has-text('Got it')", "button:has-text('ОК')",
+        "dismiss": [# окно «Включить автоматическую проверку контента?» перекрывает кнопку публикации
+                    "button:has-text('Отмена')", "button:has-text('Not now')",
+                    "button:has-text('Понятно')", "button:has-text('Got it')", "button:has-text('ОК')",
                     "div[role=dialog] button:has-text('OK')"],
         "post": ["button[data-e2e='post_video_button']", "button:has-text('Опубликовать')", "button:has-text('Post')"],
         "post_now": ["button:has-text('Опубликовать сейчас')", "button:has-text('Post now')",
@@ -172,6 +174,39 @@ def click_any(page, sels: list[str], timeout: float = 2500) -> bool:
         return False
 
 
+def dismiss_all(page, sels: list[str]) -> bool:
+    """Пробует каждую кнопку закрытия по очереди (первая видимая может быть закрыта модальным окном)."""
+    hit = False
+    for s in sels:
+        try:
+            loc = page.locator(s).first
+            if loc.is_visible():
+                loc.click(timeout=2500)
+                hit = True
+                pause(0.3, 0.7)
+        except Exception:  # noqa: BLE001
+            continue
+    return hit
+
+
+def tiktok_uncheck_quick_check(page) -> None:
+    """В окне «Включить автоматическую проверку контента?» снимаем галочку «Быстрая проверка контента»."""
+    try:
+        lab = page.get_by_text("Быстрая проверка контента", exact=False).first
+        if not lab.is_visible():
+            return
+        box = lab.locator("xpath=ancestor-or-self::*[.//input[@type='checkbox']][1]//input[@type='checkbox']").first
+        try:
+            if box.count() and not box.is_checked():
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        lab.click(timeout=2500)
+        pause(0.3, 0.6)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def enabled(loc) -> bool:
     try:
         if not loc.is_enabled():
@@ -238,7 +273,8 @@ def upload_tiktok(page, file: str, caption: str, title: str) -> str:
     stable = 0
     while True:
         check_error(page, S["error"])
-        click_any(page, S["dismiss"], timeout=0)
+        tiktok_uncheck_quick_check(page)
+        dismiss_all(page, S["dismiss"])
         btn = find(page, S["post"], timeout=0)
         busy = find(page, S["uploading"], timeout=0) is not None
         done = find(page, S["uploaded"], timeout=0) is not None
@@ -256,14 +292,30 @@ def upload_tiktok(page, file: str, caption: str, title: str) -> str:
     type_text(page, caption)
     pause(0.8, 1.6)
     page.keyboard.press("Escape")
-    click_any(page, S["dismiss"], timeout=500)
+    tiktok_uncheck_quick_check(page)
+    dismiss_all(page, S["dismiss"])
     btn = need(page, S["post"], "кнопку «Опубликовать»")
     btn.scroll_into_view_if_needed(timeout=10000)
     pause(1, 2)
-    btn.click(timeout=15000)
+    # Любое неожиданное окно сверху мешает клику: закрываем всё известное и Escape, пробуем снова,
+    # в последний раз кликаем принудительно.
+    for attempt in range(3):
+        try:
+            btn.click(timeout=8000, force=(attempt == 2))
+            break
+        except Exception:  # noqa: BLE001
+            if attempt == 2:
+                raise
+            tiktok_uncheck_quick_check(page)
+            dismiss_all(page, S["dismiss"])
+            page.keyboard.press("Escape")
+            pause(0.5, 1)
+            btn = need(page, S["post"], "кнопку «Опубликовать»")
     mark_published_clicked()
     deadline = time.time() + 180
     while time.time() < deadline:
+        tiktok_uncheck_quick_check(page)
+        dismiss_all(page, S["dismiss"])
         if click_any(page, S["post_now"], timeout=0):
             pause(1, 2)
         if any(m in page.url for m in S["success_url"]) or find(page, S["success"], timeout=0) is not None:
@@ -274,16 +326,24 @@ def upload_tiktok(page, file: str, caption: str, title: str) -> str:
 
 
 # --- YouTube Shorts ------------------------------------------------------------------------------------
+def skip_yt_gate(page) -> None:
+    """YouTube иногда показывает заглушку «неподдерживаемый браузер» — жмём «Skip to YouTube Studio»."""
+    click_any(page, ["text=/SKIP TO YOUTUBE STUDIO|Перейти в YouTube Studio|ПРОПУСТИТЬ/i"], timeout=4000)
+    pause(1, 2)
+
+
 def upload_youtube(page, file: str, caption: str, title: str) -> str:
     S = SELECTORS["youtube"]
     from .planner import split_title
     title, description = split_title(caption, "youtube", title)
     page.goto(S["url"], wait_until="domcontentloaded", timeout=90000)
     pause(2, 4)
+    skip_yt_gate(page)
     login_guard(page, "youtube")
     inp = find(page, S["file_input"], timeout=20000, visible=False)
     if inp is None:
         page.goto(S["studio"], wait_until="domcontentloaded", timeout=90000)
+        skip_yt_gate(page)
         login_guard(page, "youtube")
         need(page, S["create"], "кнопку «Создать»").click()
         pause()
