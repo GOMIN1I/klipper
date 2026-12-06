@@ -277,3 +277,22 @@ def test_login_cookie_detection():
     assert has_login_cookie([{"name": "__Secure-3PSID", "domain": ".youtube.com", "value": "v", "expires": -1}],
                             "youtube")
     assert is_login_url("https://www.tiktok.com/login?redirect_url=x", "tiktok")
+
+
+def test_youtube_progress_detection():
+    from klipper.publish import uploaders as u
+    class El:
+        def __init__(self, t): self.t = t
+        def inner_text(self): return self.t
+    def run(text):
+        orig = u.find
+        u.find = lambda page, sels, timeout=0, visible=True: (El(text) if text is not None else None)
+        try:
+            return u.yt_still_uploading(object())
+        finally:
+            u.find = orig
+    assert run("Загрузка: 70 %. Осталось 3 мин.")
+    assert run("Uploading 72% … 2 minutes left")
+    assert not run("Проверка завершена. Нарушений не найдено.")
+    assert not run("Upload complete")
+    assert not run(None)

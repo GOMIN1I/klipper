@@ -104,6 +104,8 @@ SELECTORS: dict[str, dict] = {
         "close": ["ytcp-video-share-dialog #close-button", "ytcp-uploads-still-processing-dialog #close-button",
                   "#close-button"],
         "error": ["text=/Превышен дневной лимит|Daily upload limit reached|Не удалось обработать|Processing abandoned/"],
+        # полоса прогресса внизу окна загрузки: «Загрузка… 70 %», «Uploading 70% … left»
+        "progress": ["ytcp-video-upload-progress", "ytcp-uploads-dialog .progress-label"],
     },
     "instagram": {
         "url": "https://www.instagram.com/",
@@ -337,6 +339,21 @@ def skip_yt_gate(page) -> None:
     pause(1, 2)
 
 
+_YT_UPLOADING = re.compile(r"(Загрузка|Uploading)[^\n]*?\d+\s*%|осталось|left", re.I)
+
+
+def yt_still_uploading(page) -> bool:
+    """True, пока файл ещё передаётся на YouTube. Кнопка «Опубликовать» активна уже на 70%, но если закрыть
+    браузер до конца загрузки, в Studio останется «призрак» «Uploading 70%» и видео не выйдет."""
+    el = find(page, SELECTORS["youtube"]["progress"], timeout=0)
+    if el is None:
+        return False
+    try:
+        return bool(_YT_UPLOADING.search(el.inner_text() or ""))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def upload_youtube(page, file: str, caption: str, title: str) -> str:
     S = SELECTORS["youtube"]
     from .planner import split_title
@@ -392,6 +409,14 @@ def upload_youtube(page, file: str, caption: str, title: str) -> str:
         if time.time() > deadline:
             raise UploadError("YouTube слишком долго загружает видео (20 мин)")
         page.wait_for_timeout(3000)
+    # Дождаться конца передачи файла: стабильно 3 проверки подряд без полосы загрузки
+    calm = 0
+    while calm < 3:
+        check_error(page, S["error"])
+        calm = 0 if yt_still_uploading(page) else calm + 1
+        if time.time() > deadline:
+            raise UploadError("YouTube слишком долго загружает видео (20 мин)")
+        page.wait_for_timeout(2000)
     pause(1, 2)
     done.click()
     mark_published_clicked()
