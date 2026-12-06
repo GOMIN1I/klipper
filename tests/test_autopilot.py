@@ -46,3 +46,11 @@ def test_feed_url_from_channel_links():
 def test_feed_url_from_video_link(monkeypatch):
     monkeypatch.setattr(sources, "info", lambda u, s=None, **o: {"channel_url": "https://www.youtube.com/channel/UC123"})
     assert sources.feed_url("https://www.youtube.com/watch?v=abc") == "https://www.youtube.com/channel/UC123/videos"
+
+
+def test_tiktok_dismiss_never_clicks_bare_cancel():
+    """Голая «Отмена» на странице загрузки TikTok отменяет саму загрузку — только внутри окна проверки контента."""
+    from klipper.publish import uploaders
+    for s in uploaders.SELECTORS["tiktok"]["dismiss"]:
+        if "Отмена" in s or "Not now" in s:
+            assert s.startswith("div[role=dialog]"), s

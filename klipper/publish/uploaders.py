@@ -62,8 +62,13 @@ SELECTORS: dict[str, dict] = {
                     "div[contenteditable=true]"],
         "uploaded": ["text=/Загружено|Uploaded/", "[data-e2e='upload_status_container'] :text-matches('Загружено|Uploaded')"],
         "uploading": ["text=/Загрузка\\s*\\d+%|Uploading\\s*\\d+%/", "[role=progressbar]"],
-        "dismiss": [# окно «Включить автоматическую проверку контента?» перекрывает кнопку публикации
-                    "button:has-text('Отмена')", "button:has-text('Not now')",
+        "dismiss": [# окно «Включить автоматическую проверку контента?» перекрывает кнопку публикации. «Отмена» только
+                    # внутри него: на странице есть и кнопка отмены самой загрузки (она открывает «Отменить загрузку?»)
+                    "div[role=dialog]:has-text('проверку контента') button:has-text('Отмена')",
+                    "div[role=dialog]:has-text('content check') button:has-text('Not now')",
+                    # если окно «Отменить загрузку?» всё же открылось — отвечаем «Нет», загрузка продолжается
+                    "div[role=dialog]:has-text('Отменить загрузку') button:has-text('Нет')",
+                    "div[role=dialog]:has-text('Cancel upload') button:has-text('No')",
                     "button:has-text('Понятно')", "button:has-text('Got it')", "button:has-text('ОК')",
                     "div[role=dialog] button:has-text('OK')"],
         "post": ["button[data-e2e='post_video_button']", "button:has-text('Опубликовать')", "button:has-text('Post')"],
@@ -359,7 +364,8 @@ def upload_youtube(page, file: str, caption: str, title: str) -> str:
     if description:
         db = need(page, S["description"], "поле описания")
         clear_editable(page, db)
-        type_text(page, description)
+        # Escape после хэштега здесь нельзя: в YouTube Studio он закрывает всё окно загрузки (остаётся черновик)
+        type_text(page, description, hashtag_escape=False)
         pause()
     kids = need(page, S["not_for_kids"], "выбор «Не для детей»")
     kids.scroll_into_view_if_needed(timeout=10000)
