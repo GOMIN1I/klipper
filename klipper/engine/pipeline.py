@@ -318,19 +318,24 @@ def _screen_hook(s: dict, pm: dict, m: dict, words, meta: dict, job: dict, categ
         t = sc
     talk = _is_talk(meta, words, category, job)
     sp = naming.speaker_of(meta, s) if talk else None
-    if not t and category in ("stream", "game") and not talk and titles.game(meta.get("title", ""), speech) is None:
-        # стример разговаривает / смотрит что-то, игры нет: шаблоны дают обрывки речи — называем по смыслу (локальная модель)
+    if not t and category in ("stream", "game") and not talk:
+        # стример разговаривает / смотрит / играет: шаблоны дают обрывки речи («Хочешь попробовать нужно все проговорить
+        # где») — называем по смыслу (локальная модель); игру подсказываем, чтобы название было про происходящее в ней
         from . import llmtitle
         st0 = titles.streamer(meta.get("title", ""), up)
         who0 = st0[0] if st0 else (up if up and len(up) < 25 else "")
-        r = llmtitle.suggest(words=words, source_title=meta.get("title", ""), who=who0, settings=s, avoid=used)
+        g0 = titles.game(meta.get("title", ""), speech)
+        ctx0 = (f"Игра: {g0[0]}. Название про то, что происходит в игре или что герой делает, говорит о ней.\n"
+                if g0 else "")
+        r = llmtitle.suggest(words=words, source_title=meta.get("title", ""), who=who0, settings=s, context=ctx0,
+                             avoid=used)
         if r:
             em = titles.EMOJI[titles.mood_of(words) or "laugh"][0]
             acc = len(who0.split()) if who0 and r["screen"].startswith(who0) else 0
             if used is not None:
                 used.add(r["screen"])
             site0 = "kick" if "kick" in f"{meta.get('webpage_url', '')} {job.get('source', '')}".lower() else "twitch"
-            tags0 = titles.stream_hashtags(streamer=st0, who=who0, topics=r.get("tags"), site=site0,
+            tags0 = titles.stream_hashtags(streamer=st0, who=who0, game_row=g0, topics=r.get("tags"), site=site0,
                                            source_title=meta.get("title", ""))
             return {"text": r["screen"], "accent_words": acc, "hashtags": ["#" + x for x in tags0],
                     "post_title": f"{r['title']}".strip() if re.search(

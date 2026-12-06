@@ -102,7 +102,7 @@ def test_llm_repairs_banned_verbs(monkeypatch):
     monkeypatch.setattr(llmtitle, "model", lambda s=None: "gemma3:4b")
     monkeypatch.setattr(llmtitle.urllib.request, "urlopen", lambda *a, **k: R(out.encode()))
     words = [[i, i + 1, w, 0.9] for i, w in enumerate("вот это лавка и там всё очень дорого ну такое".split())]
-    r = llmtitle.suggest(words=words, source_title="x", who="Братишкин")
+    r = llmtitle.suggest(words=words, source_title="Братишкин смотрит презентацию Яндекса", who="Братишкин")
     assert r["screen"] == "Братишкин про Яндекс Лавку"
     assert "разбирает" not in r["title"]
 
@@ -129,3 +129,35 @@ def test_game_stream_hashtags_keep_game_tags():
     g = titles.game("GTA 6 прохождение")
     tags = titles.stream_hashtags(streamer=st, game_row=g, source_title="Братишкин в GTA 6")
     assert "gta6" in tags and "гта6" in tags and tags[-1] == "нарезки"
+
+
+def test_llm_title_rejects_invented_names():
+    from klipper.engine import llmtitle
+    speech = [[0, 0, "ну я в вайс сити застрелил фури"]]
+    assert llmtitle.invented_names("Братишкин штурмует Вайслоу", "Братишкин", speech, "БРАТИШКИН в GTA 6") == ["Вайслоу"]
+    assert llmtitle.invented_names("Братишкин убивает фури в GTA 6", "Братишкин", speech, "БРАТИШКИН в GTA 6") == []
+    assert llmtitle.invented_names("Братишкин про Яндекс Лавку", "Братишкин", [[0, 0, "яндекс лавке доставка"]], "") == []
+
+
+def test_llm_generic_tags_are_filtered():
+    from klipper.engine import llmtitle
+    assert {"игра", "видео", "стрим", "нарезки"} <= llmtitle.BAD_TAGS
+
+
+def test_llm_tags_must_appear_in_clip_or_source(monkeypatch):
+    import json as _j
+    from klipper.engine import llmtitle
+
+    class R:
+        def __init__(self, s): self.s = s
+        def read(self): return self.s
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    out = _j.dumps({"message": {"content": _j.dumps({"screen": "Братишкин убивает фурри в GTA 6", "title": "Братишкин убивает фурри",
+                                                     "tags": ["яндекс", "фурри", "игра"]})}})
+    monkeypatch.setattr(llmtitle, "model", lambda s=None: "gemma3:4b")
+    monkeypatch.setattr(llmtitle.urllib.request, "urlopen", lambda *a, **k: R(out.encode()))
+    words = [[i, i + 1, w, 0.9] for i, w in enumerate("вы только что в фурри застрелили я хотел его напугать".split())]
+    r = llmtitle.suggest(words=words, source_title="БРАТИШКИН УБИЛ ФУРРИ в GTA 6", who="Братишкин")
+    assert r["tags"] == ["фурри"]

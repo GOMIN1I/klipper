@@ -82,9 +82,10 @@ PROMPT = """Ты придумываешь названия для коротки
 Предпочитай форму «{who} про …», «{who} и …», «{who} против …»; слова «обсуждает» и «разбирает» не используй.
 Правила: называй тему своими словами, а не цитируй обрывки речи; продукты и бренды пиши правильно
 (Яндекс Лавка, Яндекс Еда, Алиса, GTA 6); не используй слова «смотрит», «привет», «пока», «главное из разговора»,
-«момент», «клип»; без «|» и хэштегов. {avoid}
-3. tags — 2–3 тематических хэштега БЕЗ #: одно слово, строчными, в начальной форме (яндекс, презентация, алиса, лавка, такси).
-   Первым — главная тема всего видео из источника, дальше тема самого клипа. Не пиши имя героя, «стрим», «нарезка».
+«момент», «клип»; без «|» и хэштегов. Речь распознана с ошибками: если слово или имя непонятно, не выдумывай его,
+назови тему проще (по названию источника, игре, общему смыслу). Имена и названия берёшь только из речи или названия источника. {avoid}
+3. tags — 2–3 тематических хэштега БЕЗ #: одно слово, строчными, в начальной форме. Только то, что прямо упомянуто в речи
+   клипа или в названии источника. Первым — главная тема всего видео, дальше тема самого клипа. Не пиши имя героя, «стрим», «нарезка».
 Ответь только JSON: {{"screen": "...", "title": "...", "tags": ["...", "..."]}}"""
 
 
@@ -92,6 +93,8 @@ def _speech(words: list[list], limit: int = 1400) -> str:
     return re.sub(r"\s+", " ", " ".join(str(w[2]) for w in words)).strip()[:limit]
 
 
+BAD_TAGS = {"стрим", "нарезка", "нарезки", "shorts", "twitch", "твич", "игра", "игры", "видео", "клип", "контент", "стример",
+            "разговор", "тема", "прохождение", "момент", "реакция", "юмор", "смех"}
 BAD_WORDS = re.compile(r"\b(смотрит|привет|пока|главное из|момент|клип|обсуждает|разбирает|обсуждение|разбор)\b", re.I)
 
 
@@ -111,6 +114,22 @@ def valid_screen(t: str, avoid: set[str] | None = None) -> bool:
     if not headline.title_ok(t)[0]:
         return False
     return not re.search(r"[A-Za-z]{3,}", t) or bool(re.search(r"[А-Яа-яЁё]", t))
+
+
+def invented_names(screen: str, who: str, words: list[list], source_title: str, context: str = "") -> list[str]:
+    """Имена с заглавной буквы, которых нет ни в речи, ни в названии источника, ни в подсказке об игре: модель их выдумала
+    по плохо распознанному слову («Братишкин штурмует Вайслоу»). Сверяем по началу слова (падежи)."""
+    hay = (_speech(words, 6000) + " " + (source_title or "") + " " + (context or "")).lower().replace("ё", "е")
+    skip = {w.lower() for w in (who or "").split()}
+    out = []
+    for i, w in enumerate(screen.split()):
+        w2 = re.sub(r"[^\wА-Яа-яЁё]", "", w)
+        if i == 0 or len(w2) < 4 or not w2[0].isupper() or w2.lower() in skip:
+            continue
+        stem = w2.lower().replace("ё", "е")[:max(4, len(w2) - 2)]
+        if stem not in hay:
+            out.append(w2)
+    return out
 
 
 def suggest(*, words: list[list], source_title: str, who: str, settings: dict | None = None, context: str = "",
@@ -144,7 +163,7 @@ def suggest(*, words: list[list], source_title: str, who: str, settings: dict | 
         screen = re.sub(r"\b(обсуждает|разбирает)\b", "про", screen)       # оба глагола управляют винительным, как «про»
         if BAD_WORDS.search(title):
             title = screen
-        if valid_screen(screen, avoid):
+        if valid_screen(screen, avoid) and not invented_names(screen, who, words, source_title, context):
             break
         log.info("llm title rejected: %r / %r", screen, title)
         screen = ""
@@ -152,10 +171,11 @@ def suggest(*, words: list[list], source_title: str, who: str, settings: dict | 
         return None
     screen = screen[:1].upper() + screen[1:]
     tags: list[str] = []
+    hay = (_speech(words, 6000) + " " + (source_title or "") + " " + (context or "")).lower().replace("ё", "е")
     from .scoring import is_mat
     for x in j.get("tags") or []:
         x = re.sub(r"[^\wа-яё]+", "", str(x).lower().replace("ё", "е"))
-        if 3 <= len(x) <= 24 and not x.isdigit() and x not in tags and not is_mat(x) \
-                and x not in ("стрим", "нарезка", "нарезки", "shorts", "twitch", "твич"):
+        if 3 <= len(x) <= 24 and not x.isdigit() and x not in tags and not is_mat(x) and x not in BAD_TAGS \
+                and x[:max(4, len(x) - 2)] in hay:         # тег выдуман моделью (в клипе про GTA — #яндекс): не берём
             tags.append(x)
     return {"screen": screen, "title": title[:100] if len(title) >= 8 else screen, "tags": tags[:3]}
